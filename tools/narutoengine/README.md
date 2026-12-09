@@ -27,6 +27,8 @@ These tests exercise synthetic data only. They are not a validation of guest int
 ## Components and limits
 
 - native/world_runtime.h: sector request planning and same-world distance filtering; no actual guest resource loader.
+- native/resource_cache.h: byte cache with explicit payload budget and pinned immutable entries; excludes temporary IO, GPU and allocator overhead.
+- native/world_wire.h: versioned network-order input and snapshot payloads, strict decoding; no sockets or authentication. Up to 32 snapshot entities fit within 788 payload bytes.
 - native/entities.h: generational IDs; no guest object creation.
 - native/collision.h: conservative swept XY rectangle collision; not the original 3D physics, no navigation mesh or player-player collision.
 - native/region.h: bounded, fixed-step input simulation; not connected to NRSTATE/NRBATTLE, no authentication, no combat, no network listener.
