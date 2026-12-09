@@ -213,7 +213,40 @@ and prints every answering server with its open battles
 (`battle #1 'Arena' host=Naruto players=1 state=lobby`). Join the listed
 server with `play-online-battle.ps1 -ServerHost 192.168.100.1`.
 
-## 7. Limitations (read before exposing it)
+## 7. Xbox Live substitution (in-guest online menus)
+
+The end goal is that the **guest's own Xbox Live flow** works against
+this relay instead of Microsoft's service: main menu → Xbox Live →
+search/create/join session → character select → fight, with no command
+files. How the pieces map today, from tracing the guest in the recomp
+(`--log_level=debug`):
+
+- The guest gates the Xbox Live menu on the profile sign-in state
+  (`XamUserGetSigninState`): the SDK hard-coded local-only (`1`), so the
+  guest shows «НЕ ВЫПОЛНЕН ВХОД В XBOX LIVE» and never reaches session
+  calls. **Phase 1 (this build):** SDK patch
+  `patches/rexglue-xlive-relay-signin.patch` makes the kernel report
+  Live sign-in (state `2`) when `--xlive_relay=true` (the run scripts
+  pass it whenever `--roam_network` is on).
+- Session calls themselves are XGI app messages (`XSessionCreate/Search/
+  Join/Start`, app `0xFB`) plus `XamSessionCreateHandle` — all currently
+  no-op stubs in the SDK that return success and write nothing (handle
+  `0xCAFEDEAD`). **Phase 2:** back them with the relay battle lobby
+  (`NRBATTLE*`): create = `NRBATTLE1`, search = `NRBATTLES1`/
+  `NRDISCOVER1` results filled into `XSESSION_SEARCHRESULT` buffers,
+  join/start = `NRBATTLEJOIN1`/`NRBATTLESTART1`.
+- Fight traffic: the guest's own XNet/Winsock sockets
+  (`NetDll_*`, XNADDR↔IN_ADDR conversion already implemented in the
+  SDK) carry gameplay packets between consoles. **Phase 3:** publish
+  the relay/NAT address in session host info (XNADDR) so guest sockets
+  talk to the other guest — directly over the VPN virtual IP, or
+  forwarded by the relay — instead of command-file `hit` messages.
+
+Phase 1 alone does not make guest online battles playable; it unblocks
+the menu gate so phases 2–3 can be traced and implemented against the
+guest's real calls.
+
+## 8. Limitations (read before exposing it)
 
 - **No authentication or encryption.** The client token is self-chosen;
   anyone who can reach the port can join — and impersonate — any token,

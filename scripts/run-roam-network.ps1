@@ -91,6 +91,7 @@ try {
             '--skip_intro_videos=true'
             '--frame_rate=60'
             '--roam_network=true'
+            '--xlive_relay=true'
             "--net_host=$NetHost"
             "--net_port=$Port"
             "--net_name=Player$i"
