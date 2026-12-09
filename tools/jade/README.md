@@ -28,3 +28,27 @@ Primary references: the pinned port's
 and the community
 [BF64 format research](https://github.com/RetingencyPlan/le_quickbms_script_compendium/blob/master/sally_bf.bms).
 The Python code is an independently written, read-only metadata reader.
+
+## On-disc WOW block envelope
+
+A read-only check on all 1,333 key-matched WOW records found the indexed
+resource key as a little-endian 32-bit value immediately followed by the
+literal .wow marker within the first 96 payload bytes. The record payload
+can be walked as a series of two little-endian 32-bit lengths (candidate
+decoded length, stored length), followed by that many stored bytes and a
+four-byte zero terminator. All 1,333 sampled records end exactly at the
+indexed size; decoded-length fields are positive and at most 131,072 bytes.
+
+| Indexed resource | Blocks | Stored bytes (whole record) | Sum of candidate decoded lengths |
+|---|---:|---:|---:|
+| Human_Player (02000273) | 1 | 1,218 | 2,154 |
+| StartMenu (01002e36) | 1 | 6,404 | 12,515 |
+| Weapons (01000112) | 3 | 87,654 | 276,126 |
+| KonohaG01 (e1000ff3) | 23 | 1,203,863 | 2,982,762 |
+
+Every block in 1,332 records ended with the common LZO1X end-marker
+candidate; the sole exception was an equal-length block (1,349 bytes),
+which suggests an uncompressed-block path. This is signature evidence, not
+a verified decoder. Next: test a pinned LZO1X decoder in memory, require
+exact output lengths and complete input consumption, and then inspect the
+decoded object table before claiming any mesh or placement support.
