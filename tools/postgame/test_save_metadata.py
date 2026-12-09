@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 import zlib
 
-from save_metadata import SIZE, STREAM_OFFSET, WORLD_OFFSET, inspect_profile, inspect_save
+from save_metadata import SIZE, STREAM_OFFSET, WORLD_OFFSET, envelope_checksum, inspect_profile, inspect_save
 
 
 def sample(key=0xE1000FF4, body=b""):
@@ -11,8 +11,10 @@ def sample(key=0xE1000FF4, body=b""):
     data[:9] = b"UBISG\x00\x00\x00\x03"
     data[WORLD_OFFSET:WORLD_OFFSET + 4] = key.to_bytes(4, "big")
     if body:
-        encoded = zlib.compress(body)
+        blocks = (body,) if isinstance(body, bytes) else body
+        encoded = b"".join(zlib.compress(block) for block in blocks)
         data[STREAM_OFFSET:STREAM_OFFSET + len(encoded)] = encoded
+    data[9:13] = envelope_checksum(data).to_bytes(4, "big")
     return bytes(data)
 
 
@@ -33,6 +35,18 @@ class SaveMetadataTests(unittest.TestCase):
             inspect_save(sample() + b"\0")
         with self.assertRaises(ValueError):
             inspect_save(sample()[:8] + b"\x04" + sample()[9:])
+
+    def test_checksum_rejects_body_corruption(self):
+        data = bytearray(sample())
+        data[-1] = 1
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            inspect_save(data)
+
+    def test_three_contiguous_zlib_streams_and_bound(self):
+        row = inspect_save(sample(body=(b"one" * 50, b"two" * 70, b"three" * 90)))
+        self.assertEqual([x["decoded_bytes"] for x in row["observed_contiguous_zlib_streams"]], [150, 210, 450])
+        row = inspect_save(sample(body=b"x" * (512 * 1024 + 1)))
+        self.assertEqual(row["observed_contiguous_zlib_streams"], [])
 
     def test_scratch_scope_and_required_xam_metadata(self):
         with TemporaryDirectory() as tmp:

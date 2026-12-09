@@ -10,6 +10,9 @@ MAGIC = b"UBISG"
 VERSION = 3
 WORLD_OFFSET = 37
 STREAM_OFFSET = 789
+CHECKSUM_OFFSET = 9
+CHECKSUM_PAYLOAD_OFFSET = 13
+MAX_KNOWN_STREAMS = 3
 MAX_DECODED = 512 * 1024
 TITLE = "55530825"
 SLOTS = ("Autosave.ninjasave", "PlayerSave1.ninjasave")
@@ -19,8 +22,37 @@ WORLD_NAMES = {
     0x3F00CA5C: "Prologue",
     0x580027BD: "E3 demo Konoha list",
     0xE1000FF4: "KonohaG01 list",
+    0x2F00F0C8: "Mission 306 Sasuke fight list",
+    0x7C0114BC: "Mission 307 hospital room list",
 }
 
+
+def envelope_checksum(data):
+    """Big-endian wrapper checksum value for validated revision 3 saves."""
+    return (~zlib.crc32(data[CHECKSUM_PAYLOAD_OFFSET:])) & 0xFFFFFFFF
+
+
+def compressed_stream_metadata(data):
+    """Bounded contiguous zlib blocks observed in populated opening saves."""
+    offset = STREAM_OFFSET
+    rows = []
+    for _ in range(MAX_KNOWN_STREAMS):
+        if offset >= len(data) or data[offset] == 0:
+            break
+        decoder = zlib.decompressobj()
+        tail = data[offset:]
+        try:
+            decoded = decoder.decompress(tail, MAX_DECODED + 1)
+        except zlib.error:
+            break
+        if not decoder.eof or len(decoded) > MAX_DECODED:
+            break
+        consumed = len(tail) - len(decoder.unused_data)
+        if consumed <= 0:
+            break
+        rows.append({"offset": offset, "compressed_bytes": consumed, "decoded_bytes": len(decoded)})
+        offset += consumed
+    return rows
 
 def inspect_save(data):
     """Report observed envelope; never assert that completion/unlocks are true."""
@@ -29,18 +61,13 @@ def inspect_save(data):
     version = int.from_bytes(data[5:9], "big")
     if version != VERSION:
         raise ValueError("unsupported UBISG version")
+    stored = int.from_bytes(data[CHECKSUM_OFFSET:CHECKSUM_PAYLOAD_OFFSET], "big")
+    if envelope_checksum(data) != stored:
+        raise ValueError("UBISG checksum mismatch")
     world = int.from_bytes(data[WORLD_OFFSET:WORLD_OFFSET + 4], "big")
-    compressed_bytes = decoded_bytes = None
-    if data[STREAM_OFFSET] != 0:
-        decoder = zlib.decompressobj()
-        try:
-            decoded = decoder.decompress(data[STREAM_OFFSET:], MAX_DECODED + 1)
-        except zlib.error:
-            # Unknown or malformed body; report only the known envelope.
-            decoded = None
-        if decoded is not None and len(decoded) <= MAX_DECODED and decoder.eof:
-            compressed_bytes = len(data) - STREAM_OFFSET - len(decoder.unused_data)
-            decoded_bytes = len(decoded)
+    streams = compressed_stream_metadata(data)
+    compressed_bytes = streams[0]["compressed_bytes"] if streams else None
+    decoded_bytes = streams[0]["decoded_bytes"] if streams else None
     return {
         "format": "UBISG",
         "version": version,
@@ -49,6 +76,8 @@ def inspect_save(data):
         "has_world_key": world not in (0, 0xFFFFFFFF),
         "known_zlib_body_bytes": compressed_bytes,
         "known_zlib_decoded_bytes": decoded_bytes,
+        "ubisg_checksum_valid": True,
+        "observed_contiguous_zlib_streams": streams,
         "completed_story_and_unlocks": "unverified",
     }
 
