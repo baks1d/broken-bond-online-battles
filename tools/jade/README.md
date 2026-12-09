@@ -48,7 +48,30 @@ indexed size; decoded-length fields are positive and at most 131,072 bytes.
 
 Every block in 1,332 records ended with the common LZO1X end-marker
 candidate; the sole exception was an equal-length block (1,349 bytes),
-which suggests an uncompressed-block path. This is signature evidence, not
-a verified decoder. Next: test a pinned LZO1X decoder in memory, require
-exact output lengths and complete input consumption, and then inspect the
+which suggests an uncompressed-block path. The envelope survey alone was signature evidence, not
+a verified decoder. See the validation below for a pinned in-memory decoder,
+exact output lengths, and complete input consumption. Still to inspect: the
 decoded object table before claiming any mesh or placement support.
+
+## Verified optional WOW codec
+
+On Windows x64, with Visual Studio 2022 x64 C++ Build Tools already
+installed, build the local optional codec and validate a single record
+or the entire catalog:
+
+    powershell -NoProfile -File tools/jade/build-local-minilzo.ps1
+    python -B tools/jade/wow_inspect.py "C:\path\to\game.iso" --codec tools/jade/.lzo-local/minilzo.dll --id e1000ff3
+    python -B tools/jade/wow_inspect.py "C:\path\to\game.iso" --codec tools/jade/.lzo-local/minilzo.dll --all
+
+The script checks the upstream LZO 2.10 archive against the
+[Debian source SHA-256](https://tracker.debian.org/news/956416/accepted-lzo2-210-01-source-into-unstable/)
+before building the official safe decoder. Build products and third-party
+source remain under ignored .lzo-local; never load another party's DLL.
+No assets or decoded bytes are written or printed. Validation checks the
+outer block envelope, safe decoder return code (which also rejects unconsumed
+input), exact output length, and decoded WOW key/marker.
+
+The actual compatible disc passed all 1,333 records: 12,854 compressed blocks,
+one raw block, and 1,581,764,696 logical bytes streamed and discarded.
+KonohaG01 passed with 23 compressed blocks and 2,982,762 logical bytes.
+This verifies decoding only, not the inner object table or scene geometry.
