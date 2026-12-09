@@ -6,3 +6,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_executable(world_runtime_test world_runtime_test.cpp)
 enable_testing()
 add_test(NAME world_runtime COMMAND world_runtime_test)
+
+add_executable(region_test region_test.cpp)
+add_test(NAME region COMMAND region_test)
