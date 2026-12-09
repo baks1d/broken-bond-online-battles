@@ -28,15 +28,36 @@
 #include "gpu/shaders/pipelines.h"
 #include <chrono>
 #include <fmt/format.h>
+#include <rex/cvar.h>
 #include <rex/hook.h>
+#include <rex/logging.h>
+
+REXCVAR_DEFINE_BOOL(free_roam_trace, false, "broken_bond/Development",
+                    "Trace selected startup and Konoha world-load evidence to the session log");
 
 extern "C" void __imp__sub_827F83E8(PPCContext& __restrict, uint8_t*);
 extern "C" void __imp__sub_827F7F50(PPCContext& __restrict, uint8_t*);
 extern "C" void __imp__sub_827B6A18(PPCContext& __restrict, uint8_t*);
+extern "C" void __imp__sub_827B40E0(PPCContext& __restrict, uint8_t*);
 
 namespace {
 std::atomic<uint64_t> loading_swap_begin{0};
 std::atomic<int64_t> loading_began_ns{0};
+
+// Names and IDs checked against the supported disc's BF64 catalog. A streamed
+// resource (including Human_Player) is not evidence that the player is spawned,
+// that the area is active, or that gameplay input has been enabled.
+const char* RoamLandmark(uint32_t key) {
+  switch (key) {
+    case gpu::kTitleMenuWorldKey: return "StartMenu";
+    case 0x02000273: return "Human_Player";
+    case 0x3f00ca5b: return "Prologue";
+    case 0x56006cbc: return "Prologue_Fight_Arena";
+    case 0x580027bc: return "Demo_E3Demo_KonohaG01";
+    case 0xe1000ff3: return "KonohaG01";
+    default: return nullptr;
+  }
+}
 }  // namespace
 
 REX_HOOK_RAW(sub_827F83E8) {
@@ -44,12 +65,21 @@ REX_HOOK_RAW(sub_827F83E8) {
   loading_swap_begin.store(gpu::swaps.load(std::memory_order_relaxed), std::memory_order_relaxed);
   loading_began_ns.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_relaxed);
   gpu::title_loading.store(true, std::memory_order_relaxed);
+  if (REXCVAR_GET(free_roam_trace)) {
+    REXLOG_INFO("[roam-trace] load-screen begin={} caller={:08x}",
+                gpu::title_loadings.load(std::memory_order_relaxed), uint32_t(ctx.lr));
+  }
   __imp__sub_827F83E8(ctx, base);
 }
 
 REX_HOOK_RAW(sub_827F7F50) {
+  const uint32_t caller = uint32_t(ctx.lr);
   __imp__sub_827F7F50(ctx, base);
   const bool was_loading = gpu::title_loading.exchange(false, std::memory_order_relaxed);
+  if (REXCVAR_GET(free_roam_trace) && was_loading) {
+    REXLOG_INFO("[roam-trace] load-screen end={} caller={:08x}",
+                gpu::title_loadings.load(std::memory_order_relaxed), caller);
+  }
   if (!was_loading || !gpu::Active()) return;
   const auto began = std::chrono::steady_clock::time_point(
       std::chrono::steady_clock::duration(loading_began_ns.load(std::memory_order_relaxed)));
@@ -73,7 +103,16 @@ REX_HOOK_RAW(sub_827B6A18) {
   const uint64_t swap = gpu::swaps.load(std::memory_order_relaxed);
   const auto began = std::chrono::steady_clock::now();
   const gpu::WorldPrefetch prefetch = active ? gpu::PrefetchWorldPipelines(key) : gpu::WorldPrefetch{};
+  const char* landmark = REXCVAR_GET(free_roam_trace) ? RoamLandmark(key) : nullptr;
+  const uint32_t caller = uint32_t(ctx.lr);
+  const bool loading_at_entry = landmark && gpu::TitleLoading();
   __imp__sub_827B6A18(ctx, base);
+  if (landmark) {
+    REXLOG_INFO("[roam-trace] sector seq={} key={:08x} name={} loaded={} caller={:08x} "
+                "loading_begin={} loading_end={} swap={}",
+                number, key, landmark, ctx.r3.u32 != 0, caller, loading_at_entry,
+                gpu::TitleLoading(), swap);
+  }
   // A world is some sixty files (its sectors); only the ones the list knows
   // are recorded. The pipelines by world are in pipelines.json.
   if (!active || !prefetch.listed) return;
@@ -83,4 +122,15 @@ REX_HOOK_RAW(sub_827B6A18) {
                                 "\"title_loading\":{},\"listed\":{},\"posted\":{},\"present\":{},\"unresolved\":{}",
                                 number, key, ctx.r3.u32 != 0, ms.count(), swap, gpu::TitleLoading(), prefetch.listed,
                                 prefetch.posted, prefetch.present, prefetch.unresolved));
+}
+
+// This records the request at the original queue, not merely its eventual WOW
+// sector callback. The opcode and value are raw guest arguments, not proof of
+// WOL selection or player spawn. Do not retain, dereference or change requests.
+REX_HOOK_RAW(sub_827B40E0) {
+  if (REXCVAR_GET(free_roam_trace)) {
+    REXLOG_INFO("[roam-trace] world-request opcode={} value={:08x} caller={:08x}",
+                ctx.r4.u32, ctx.r5.u32, uint32_t(ctx.lr));
+  }
+  __imp__sub_827B40E0(ctx, base);
 }
