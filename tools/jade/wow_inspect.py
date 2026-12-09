@@ -7,6 +7,7 @@ import struct
 from pathlib import Path
 
 from bf64_catalog import FormatError, Span, catalog, from_disc
+from wow_sections import SectionDirectory
 
 MAX_BLOCK = 131_072
 MAX_STORED = MAX_BLOCK + MAX_BLOCK // 16 + 67
@@ -44,12 +45,13 @@ class MiniLzo:
         return dest.raw
 
 
-def inspect_record(image, record, decompress):
+def inspect_record(image, record, decompress, *, sections=False):
     """Report only metadata; a block is decoded and discarded immediately."""
     payload = record["input_payload_offset"]
     size = record["size"]
     cursor = total = compressed = raw_blocks = 0
     key_and_marker = struct.pack("<I", int(record["id"], 16)) + b".wow"
+    directory = SectionDirectory(int(record["id"], 16)) if sections else None
     seen_header = False
     while size - cursor >= 8:
         expected, stored = struct.unpack("<II", image.read(payload + cursor, 8))
@@ -72,6 +74,8 @@ def inspect_record(image, record, decompress):
             compressed += 1
         if len(output) != expected:
             raise FormatError("incorrect decoded WOW block length")
+        if directory is not None:
+            directory.feed(output)
         if cursor == 8:
             seen_header = key_and_marker in output[:128]
         total += expected
@@ -80,8 +84,11 @@ def inspect_record(image, record, decompress):
         raise FormatError("invalid WOW record terminator")
     if not seen_header:
         raise FormatError("decoded WOW resource key and marker not found")
-    return {"id": record["id"], "name": record["name"], "decoded_bytes": total,
-            "compressed_blocks": compressed, "raw_blocks": raw_blocks}
+    report = {"id": record["id"], "name": record["name"], "decoded_bytes": total,
+              "compressed_blocks": compressed, "raw_blocks": raw_blocks}
+    if directory is not None:
+        report["sections"] = directory.finish()
+    return report
 
 
 def main():
@@ -91,7 +98,11 @@ def main():
     select = parser.add_mutually_exclusive_group(required=True)
     select.add_argument("--id", type=lambda x: int(x, 16), help="One WOW resource ID, hexadecimal")
     select.add_argument("--all", action="store_true", help="Validate every key-matched WOW resource")
+    parser.add_argument("--sections", action="store_true",
+                        help="Include the inner section directory for a single ID")
     args = parser.parse_args()
+    if args.sections and args.all:
+        parser.error("--sections requires --id")
     try:
         decompress = MiniLzo(args.codec)
         with args.input.open("rb") as stream:
@@ -104,7 +115,7 @@ def main():
             result = []
             for record in records:
                 try:
-                    result.append(inspect_record(image, record, decompress))
+                    result.append(inspect_record(image, record, decompress, sections=args.sections))
                 except FormatError as error:
                     raise FormatError(f"{record['id']}: {error}") from error
     except (OSError, FormatError, AttributeError) as error:

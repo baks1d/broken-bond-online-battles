@@ -75,3 +75,35 @@ The actual compatible disc passed all 1,333 records: 12,854 compressed blocks,
 one raw block, and 1,581,764,696 logical bytes streamed and discarded.
 KonohaG01 passed with 23 compressed blocks and 2,982,762 logical bytes.
 This verifies decoding only, not the inner object table or scene geometry.
+
+## Decoded section directory
+
+Add --sections to a single --id command to list section locations and
+sizes within the decoded WOW without exporting its original data:
+
+    python -B tools/jade/wow_inspect.py "C:\path\to\game.iso" --codec tools/jade/.lzo-local/minilzo.dll --id e1000ff3 --sections
+
+Decoded sections are consecutive. Each begins with three little-endian
+32-bit words: byte size of payload, marker 0xEEFFC099, and section key.
+The next section begins immediately after the declared payload. The first
+section keys to the requested BF64 ID and starts with .wow; other known
+section tags are reported only on an explicit .gao prefix. Unknown section
+prefixes are not interpreted. Repeated keys occur and are not collapsed.
+Offsets are decoded-stream offsets, not ISO offsets.
+
+Observed full byte coverage for 22 records spanning the actual catalog:
+
+| WOW | Total sections | Explicit .gao sections |
+|---|---:|---:|
+| Human_Player (02000273) | 10 | 2 |
+| StartMenu (01002e36) | 11 | 2 |
+| Weapons (01000112) | 103 | 20 |
+| SE_EP_Sanin010 (3f00966d) | 75 | 29 |
+| KonohaG01 (e1000ff3) | 897 | 412 |
+
+This directory validates payload boundaries but does not yet identify local
+object transforms, vertex/index data or collision. The next verification
+is correlating fields from a few .gao payloads with the corresponding
+original objects in the native scene, not assuming all sections share one
+schema. The layout here was derived from the compatible on-disc records,
+not from any original engine source.
