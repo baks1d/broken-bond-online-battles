@@ -292,6 +292,17 @@ class RoamServerTest(unittest.TestCase):
         self.assertIn("NRBAT1 1 ArenaNight Naruto 1 lobby", replies[0])
         self.assertNotIn("bbbb", self.server.players)  # prober did not join
 
+    def test_command_from_expired_token_rejoins_implicitly(self):
+        # Menus/arena send no state, so the server forgets the player after
+        # expire_s; the next command (battle create) must still work.
+        self._near_merchant(self.server, "aaaa", "Naruto", A)
+        self._flushed(self.server, T + 10)  # A expires here
+        self.assertNotIn("aaaa", self.server.players)
+        replies = [p.decode() for p, _ in
+                   self.server.handle(b"NRBATTLE1 aaaa ArenaNight\n", A, T + 11)]
+        self.assertIn("NRBATTLE_CREATED1 1 ArenaNight\n", replies)
+        self.assertIn("aaaa", self.server.players)
+
     def test_name_sanitized(self):
         self.assertEqual(sanitize_name("Naruto!"), "Naruto_")
         self.assertEqual(sanitize_name(""), "Player")

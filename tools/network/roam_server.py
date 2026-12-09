@@ -95,6 +95,11 @@ TRADE_RANGE = 30.0      # world units between players for a trade
 SHOP_RANGE = 30.0       # world units to the merchant NPC
 TRADE_TTL_S = 30.0
 CHAT_INTERVAL_S = 1.0
+_ONLINE_TAGS = {
+    "NRPROFILE1", "NRCHAT1", "NRBUY1", "NRSELL1", "NRTRADE1", "NRTRADE2",
+    "NRTALK1", "NRBATTLE1", "NRBATTLES1", "NRBATTLEJOIN1", "NRBATTLELEAVE1",
+    "NRREADY1", "NRBATTLESTART1", "NRHIT1",
+}
 
 KONOHA_WORLD = "580027bc"
 # name, center (x, y, z), radius -- only the area actually walked in the
@@ -399,7 +404,19 @@ class RoamServer:
             self.profile(token, player.name)
             return [(p, addr) for p in self._wallet_inv(token)]
         if player is None:
-            return []
+            # The client went quiet >expire_s (menus/arena send no state)
+            # and the server forgot it, but its session is still alive:
+            # rejoin implicitly like NRSTATE1 does, then serve the command.
+            # Unknown tags stay ignored (and join nobody).
+            if tag not in _ONLINE_TAGS or len(self.players) >= self.max_players:
+                return []
+            prof = self.profiles.get(token)
+            player = Player(self.next_id, token,
+                            prof["name"] if prof else "Player", addr, now)
+            self.next_id += 1
+            self.players[token] = player
+            self._queue(token, f"NRWELCOME1 {player.id}\n")
+            self.log(f"rejoin (implicit, {tag}) id={player.id}")
         player.addr = addr
         player.last_seen = now
         if tag == "NRCHAT1":
