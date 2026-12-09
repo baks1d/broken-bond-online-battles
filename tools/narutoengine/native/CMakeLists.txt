@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(narutoengine_runtime LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+add_executable(world_runtime_test world_runtime_test.cpp)
+enable_testing()
+add_test(NAME world_runtime COMMAND world_runtime_test)
