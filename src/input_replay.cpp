@@ -28,6 +28,7 @@
 // files without P records retain their original SlotAssignment behavior.
 
 #include "input_replay.h"
+#include "input_standard.h"
 #ifdef BROKENBOND_NATIVE_RENDERER_BOOTSTRAP
 #include "controls/runtime.h"
 #include "menu/input_gate.h"
@@ -273,11 +274,15 @@ class LivePad {
     }
     if (active_ && now >= expires_) {
       active_ = false;
-      pad_ = {};
-      pad_.packet = ++packet_;
+      frame_ = {};
+      frame_.tick = uint32_t(last_seq_);
+      ++packet_;
       REXLOG_INFO("[roam-live] neutral after seq={}", last_seq_);
     }
-    return pad_;
+    // One frame shape for every producer (input_standard.h); the packet
+    // keeps the replay driver's change contract.
+    return {packet_, uint32_t(frame_.buttons), uint32_t(frame_.lt), uint32_t(frame_.rt),
+            int32_t(frame_.lx), int32_t(frame_.ly), int32_t(frame_.rx), int32_t(frame_.ry)};
   }
  private:
   void Read(std::chrono::steady_clock::time_point now) {
@@ -310,14 +315,17 @@ class LivePad {
     if (!(read >> version >> seq >> ttl >> buttons >> lt >> rt >> lx >> ly >> rx >> ry) ||
         (read >> extra) || version != "NRLIVE1" ||
         seq <= last_seq_ || seq > 1000000000 || ttl < 10 || ttl > 1500 ||
-        buttons < 0 || buttons > 0xFFFF || (buttons & ~0xF3FF) != 0 ||
+        buttons < 0 || buttons > 0xFFFF ||
+        (buttons & ~static_cast<int64_t>(broken_bond::input_std::kValidButtons)) != 0 ||
         lt < 0 || lt > 255 || rt < 0 || rt > 255) return;
     for (const int64_t v : {lx, ly, rx, ry})
       if (v < -32768 || v > 32767) return;
     last_seq_ = seq;
     expires_ = now + std::chrono::milliseconds(ttl);
-    pad_ = {++packet_, uint32_t(buttons), uint32_t(lt), uint32_t(rt),
-            int32_t(lx), int32_t(ly), int32_t(rx), int32_t(ry)};
+    frame_ = {uint32_t(seq), uint16_t(buttons), uint8_t(lt), uint8_t(rt),
+              int16_t(lx), int16_t(ly), int16_t(rx), int16_t(ry)};
+    broken_bond::input_std::Sanitize(frame_);
+    ++packet_;
     active_ = true;
     REXLOG_INFO("[roam-live] accepted seq={} ttl_ms={}", seq, ttl);
   }
@@ -326,7 +334,7 @@ class LivePad {
   std::chrono::steady_clock::time_point next_poll_{}, expires_{};
   int64_t last_seq_ = 0;
   uint32_t packet_ = 0;
-  Pad pad_{};
+  broken_bond::input_std::InputFrame frame_{};
   bool active_ = false;
 };
 #endif
@@ -581,7 +589,24 @@ std::unique_ptr<rex::input::InputSystem> GatedDefaultInput(std::shared_ptr<Recor
     add(std::make_unique<rex::input::sdl::SDLInputDriver>(nullptr, 0));
   add(std::make_unique<rex::input::mnk::MnkInputDriver>(nullptr, 0));
   input->AddDriver(std::make_unique<rex::input::nop::NopInputDriver>(nullptr, 1));
-  input->SetDeviceAssignment(ConfiguredAssignment());
+  // Standard virtual pads (input_standard.h): remote or scripted players
+  // fed as tick frames, behind the same menu gate. Off by default; local
+  // devices keep their configured assignment.
+  const uint32_t pads = std::min<uint32_t>(
+      REXCVAR_GET(standard_virtual_pads), uint32_t(broken_bond::input_std::kMaxPlayers));
+  if (pads) {
+    std::vector<std::shared_ptr<broken_bond::input_std::TickSource>> sources;
+    for (uint32_t i = 0; i < pads; ++i)
+      sources.push_back(broken_bond::input_std::VirtualSource(i));
+    auto driver = std::make_unique<broken_bond::input_std::VirtualPadDriver>(std::move(sources));
+    if (driver->Setup() == X_STATUS_SUCCESS)
+      input->AddDriver(Gate(std::move(driver)));
+    input->SetDeviceAssignment(
+        broken_bond::input_std::CompositeAssignment(ConfiguredAssignment(), pads));
+    REXLOG_INFO("[broken_bond] standard virtual pads: {}", pads);
+  } else {
+    input->SetDeviceAssignment(ConfiguredAssignment());
+  }
   return input;
 }
 std::unique_ptr<rex::system::IInputSystem> DefaultInput(bool tool_mode) {

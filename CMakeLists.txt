@@ -21,6 +21,7 @@ include(generated/rexglue.cmake)
 set(BROKENBOND_SOURCES
     src/main.cpp
     src/input_replay.cpp
+    src/input_standard.cpp
     src/graphics_device.cpp
     src/intro_skip.cpp
     src/dlc_install.cpp
@@ -452,6 +453,12 @@ if(BROKENBOND_NATIVE_RENDERER)
         target_compile_definitions(broken_bond_controls_replay_test PRIVATE BROKENBOND_NATIVE_RENDERER_BOOTSTRAP=1)
         add_test(NAME controls_config COMMAND broken_bond_controls_config_test
             "${CMAKE_CURRENT_BINARY_DIR}/test-data/controls-config")
+        # The standard input frames (src/input_standard.cpp): wire form,
+        # sanitizing, tick-ordered sources and the virtual pad driver.
+        add_executable(broken_bond_input_standard_test tests/input_standard_test.cpp src/input_standard.cpp)
+        target_include_directories(broken_bond_input_standard_test PRIVATE src)
+        target_link_libraries(broken_bond_input_standard_test PRIVATE rex::runtime)
+        add_test(NAME input_standard COMMAND broken_bond_input_standard_test)
         add_test(NAME controls_capture COMMAND broken_bond_controls_capture_test)
         add_test(NAME controls_runtime COMMAND broken_bond_controls_runtime_test)
         add_test(NAME controls_service COMMAND broken_bond_controls_service_test)

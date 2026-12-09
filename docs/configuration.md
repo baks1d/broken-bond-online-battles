@@ -36,6 +36,12 @@ In game, resolution, brightness, frame rate, VSync, MSAA, FXAA, post-processing,
 
 On the first start, the older single-player keys (`mnk_mode`, `mnk_mouse`, `mnk_sensitivity` and `keybind_*`) are moved into player 1; they stay in the file. Mouse movement emulates the right stick; there is no direct mouse camera.
 
+### Standard layout and online input frames
+
+Every device reaches the game in one standard shape: an Xbox-layout pad state (buttons, triggers, both sticks). The default gamepad layout is the identity Xbox mapping. The default keyboard layout is: `WASD` left stick, arrows or mouse right stick, `Space` A, `E` B, `LMB`/`J` X, `RMB`/`K` Y, `Q`/`R` LB/RB, `Control`/`Shift` LT/RT, `C` L3, `MMB`/`V` R3, `1`–`4` D-pad. All of it stays remappable per player above.
+
+For the planned online mode, `src/input_standard.h` defines the canonical per-player input frame on top of that shape: a tick-stamped, sanitized pad state with a fixed 16-byte wire form (tick, buttons, triggers, sticks; `Pack`/`Unpack`), an ordered tick source with hold-last sampling (`TickSource`), and virtual pads (`virtual:N`) a network layer can feed with `PushVirtualFrame`. Enable them with `--standard_virtual_pads=<0-4>` (default `0`, off): virtual pad N serves player N through the same menu input gate as local devices, merged by the standard device assignment. Local play, recordings (`REX_NATIVE_INPUT_RECORD`/`REX_NATIVE_INPUT_REPLAY`) and the isolated live probe all keep working unchanged; the live probe's mailbox frames now pass through the same sanitizing. Feeding the virtual pads from the network session is the online layer's job, not wired yet.
+
 ## Game language
 
 Open **Settings → Game → Game language**. The selection is applied on the next start. Text and voice availability depends on the language assets in your game files.
