@@ -39,3 +39,12 @@
 - Upstream synthetic shader container tests passed: 9/9 with Python 3.14.
 - Portable D3D12 baseline reported 7,482 pipelines (6,691 created and 791 already present) with zero failures, and displayed the game window at 30.0 FPS. No Fight Mode or Story scene asserted.
 - The separate source build was started without an elevated Windows token; SDK CMake identified Clang 19.1.5 and successfully completed C and C++ ABI checks. Build completion has not yet been verified.
+
+### Native Windows build and smoke test complete
+
+- Built the patched ReXGlue SDK (Release, x64, Clang 19.1.5) from pinned submodules. Generated C++ from the verified default.xex and linked the standard Xenos-plugin port: build/game/broken_bond.exe, 50,724,864 bytes.
+- Separately compiled the native Direct3D 12 development port with scripts/build-game-native.ps1 -Backend d3d12 -Jobs 8, pinned Plume and XenosRecomp dependencies, Vulkan disabled, and upstream host tests not enabled. The native shader translator wrote a 5,009-entry library report. Ninja completed and returned 0.
+- Native executable: build/native/broken_bond.exe, 83,202,048 bytes, SHA-256 702EAAD209F788019098FECC7E54890044BD8E0C60F0A3138AE2E11773ED2DB5. The runtime identifies dev+6e8f35672866.
+- Preserved eight runtime, symbol and default files in sibling builds/d3d12-dev-20261209-702eaad2 with manifest SHA256SUMS.txt; each copy checked against its source. This is a local development checkpoint, not a packaged release, and contains no separate original game files or saves.
+- Launched the newly built EXE without elevation, pointing at the verified game directory and sibling source-native-smoke-data (separate saves/config). Native D3D12 identified the RTX 2060 SUPER, initialized the guest function table, audio and input, ran the 30 Hz clock and generated loading-screen pipelines. Log shows the in-game settings menu opened and closed. Crash reports remained local-only. Logs: source-native-smoke-data/logs and build-logs/native-d3d12.log. An actual Fight Mode or Story gameplay scene was not independently verified.
+- No server, multiplayer, public network exposure, campaign persistence, or 100-player load test was attempted as part of this build milestone.
