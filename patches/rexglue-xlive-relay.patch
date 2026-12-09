@@ -1,0 +1,112 @@
+diff --git a/include/rex/system/xam/user_profile.h b/include/rex/system/xam/user_profile.h
+index ec370171..f4e5c698 100644
+--- a/include/rex/system/xam/user_profile.h
++++ b/include/rex/system/xam/user_profile.h
+@@ -218,7 +218,7 @@ class UserProfile {
+ 
+   uint64_t xuid() const { return xuid_; }
+   std::string name() const { return name_; }
+-  uint32_t signin_state() const { return 1; }
++  uint32_t signin_state() const { return signin_state_; }
+   uint32_t type() const { return 1 | 2; /* local | online profile? */ }
+ 
+   void set_kernel_state(KernelState* ks) { kernel_state_ = ks; }
+@@ -228,6 +228,7 @@ class UserProfile {
+ 
+  private:
+   uint64_t xuid_;
++  uint32_t signin_state_ = 1;
+   std::string name_;
+   std::vector<std::unique_ptr<Setting>> setting_list_;
+   std::unordered_map<uint32_t, Setting*> settings_;
+diff --git a/src/kernel/xam/apps/xlivebase_app.cpp b/src/kernel/xam/apps/xlivebase_app.cpp
+index 3593403f..537cc650 100644
+--- a/src/kernel/xam/apps/xlivebase_app.cpp
++++ b/src/kernel/xam/apps/xlivebase_app.cpp
+@@ -9,10 +9,13 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <rex/cvar.h>
+ #include <rex/kernel/xam/apps/xlivebase_app.h>
+ #include <rex/logging.h>
+ #include <rex/thread.h>
+ 
++REXCVAR_DECLARE(bool, xlive_relay);
++
+ namespace rex {
+ namespace kernel {
+ namespace xam {
+@@ -48,6 +51,11 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message, uint32_t buffer_pt
+       // and pServiceInfo. pServiceInfo should contain pointer to
+       // XONLINE_SERVICE_INFO structure.
+       REXKRNL_DEBUG("CXLiveLogon::GetServiceInfo({:08X}, {:08X})", buffer_ptr, buffer_length);
++      if (REXCVAR_GET(xlive_relay)) {
++        // Our relay is the service: report it reachable. The guest's
++        // service-info struct stays as it allocated it (zeroed).
++        return X_E_SUCCESS;
++      }
+       return 0x80151802;  // ERROR_CONNECTION_INVALID
+     }
+     case 0x00058020: {
+diff --git a/src/kernel/xam/xam_info.cpp b/src/kernel/xam/xam_info.cpp
+index 1fda0536..43a91046 100644
+--- a/src/kernel/xam/xam_info.cpp
++++ b/src/kernel/xam/xam_info.cpp
+@@ -9,8 +9,11 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <rex/cvar.h>
+ #include <rex/kernel/xam/module.h>
+ #include <rex/kernel/xam/private.h>
++
++REXCVAR_DECLARE(bool, xlive_relay);
+ #include <rex/logging.h>
+ #include <rex/hook.h>
+ #include <rex/types.h>
+@@ -284,6 +287,15 @@ void XamLoaderLaunchTitle_entry(mapped_string raw_name_ptr, u32 flags) {
+     assert_always("Game requested exit to dashboard via XamLoaderLaunchTitle");
+   }
+ 
++  if (REXCVAR_GET(xlive_relay)) {
++    // The relay replaces Xbox Live: stay in the title instead of exiting
++    // to a dashboard that does not exist here. The guest's caller
++    // returns right after this call, so execution resumes in its menu.
++    REXKRNL_INFO("XLIVE-RELAY intercept LaunchTitle path={} flags={:08X} (staying in title)",
++                 loader_data.launch_path, flags);
++    return;
++  }
++
+   // This function does not return.
+   REX_KERNEL_STATE()->TerminateTitle();
+ }
+diff --git a/src/system/xam/user_profile.cpp b/src/system/xam/user_profile.cpp
+index a77f5e6e..89a3d137 100644
+--- a/src/system/xam/user_profile.cpp
++++ b/src/system/xam/user_profile.cpp
+@@ -13,10 +13,14 @@
+ 
+ #include <fmt/format.h>
+ 
++#include <rex/cvar.h>
+ #include <rex/logging.h>
+ #include <rex/system/kernel_state.h>
+ #include <rex/system/xam/user_profile.h>
+ 
++REXCVAR_DEFINE_BOOL(xlive_relay, false, "Kernel",
++                    "Report the profile as signed in to Xbox Live (local relay replaces XBL)");
++
+ namespace rex {
+ namespace system {
+ namespace xam {
+@@ -27,6 +31,9 @@ UserProfile::UserProfile() {
+   // "You do not have permissions to perform this operation."
+   xuid_ = 0xB13EBABEBABEBABE;
+   name_ = "User";
++  // 2 = signed in to Xbox Live, 1 = local only. Games gate their online
++  // menus on this; the relay build pretends Live is reachable.
++  signin_state_ = REXCVAR_GET(xlive_relay) ? 2 : 1;
+ 
+   // https://cs.rin.ru/forum/viewtopic.php?f=38&t=60668&hilit=gfwl+live&start=195
+   // https://github.com/arkem/py360/blob/master/py360/constants.py

@@ -69,6 +69,11 @@ bool ConfigManager::Load(const std::filesystem::path& toml_path, GameConfig& out
     if (auto v = tbl["renderer"].value<std::string>()) config.renderer = *v == "native" ? "native" : "xenos";
     if (auto v = tbl["native_backend"].value<std::string>()) config.native_backend = *v;
     if (auto v = tbl["user_data_root"].value<std::string>()) config.user_data_root = *v;
+    if (auto v = tbl["roam_network"].value<bool>()) config.roam_network = *v;
+    if (auto v = tbl["xlive_relay"].value<bool>()) config.xlive_relay = *v;
+    if (auto v = tbl["net_host"].value<std::string>()) config.net_host = *v;
+    if (auto v = tbl["net_port"].value<int>()) config.net_port = *v;
+    if (auto v = tbl["net_name"].value<std::string>()) config.net_name = *v;
     if (auto v = tbl["resolution_scale"].value<int>()) {
       config.resolution_scale = config.draw_resolution_scale_x = config.draw_resolution_scale_y = *v;
     }
@@ -169,6 +174,11 @@ bool ConfigManager::Save(const std::filesystem::path& toml_path, const GameConfi
     tbl.insert_or_assign("aspect_ratio", config.aspect_ratio);
   }
   tbl.erase("ultrawide_target_aspect");  // The disabled option of earlier launchers.
+  tbl.insert_or_assign("roam_network", config.roam_network);
+  tbl.insert_or_assign("xlive_relay", config.xlive_relay);
+  tbl.insert_or_assign("net_host", config.net_host);
+  tbl.insert_or_assign("net_port", config.net_port);
+  tbl.insert_or_assign("net_name", config.net_name);
   tbl.insert_or_assign("resolution_scale", config.resolution_scale);
   tbl.insert_or_assign("draw_resolution_scale_x", config.resolution_scale);
   tbl.insert_or_assign("draw_resolution_scale_y", config.resolution_scale);

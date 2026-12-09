@@ -225,7 +225,7 @@ files. How the pieces map today, from tracing the guest in the recomp
   (`XamUserGetSigninState`): the SDK hard-coded local-only (`1`), so the
   guest shows «НЕ ВЫПОЛНЕН ВХОД В XBOX LIVE» and never reaches session
   calls. **Phase 1 (this build):** SDK patch
-  `patches/rexglue-xlive-relay-signin.patch` makes the kernel report
+  `patches/rexglue-xlive-relay.patch` makes the kernel report
   Live sign-in (state `2`) when `--xlive_relay=true` (the run scripts
   pass it whenever `--roam_network` is on).
 - Session calls themselves are XGI app messages (`XSessionCreate/Search/
@@ -235,6 +235,17 @@ files. How the pieces map today, from tracing the guest in the recomp
   (`NRBATTLE*`): create = `NRBATTLE1`, search = `NRBATTLES1`/
   `NRDISCOVER1` results filled into `XSESSION_SEARCHRESULT` buffers,
   join/start = `NRBATTLEJOIN1`/`NRBATTLESTART1`.
+- With Live sign-in reported, the guest's Xbox Live menu item next
+  tries to exit to the dashboard (`XamLoaderLaunchTitle`), which would
+  terminate the title. The same SDK patch intercepts that launch while
+  `--xlive_relay` is on (stays in the title, logs `XLIVE-RELAY
+  intercept LaunchTitle`) and reports the Live service reachable
+  (`CXLiveLogon::GetServiceInfo` success), so the guest continues into
+  its own online flow instead of leaving the game.
+- Server settings live in the F1 game menu (Advanced → Network):
+  online on/off, Xbox Live relay sign-in, host/port/player name,
+  saved to `broken_bond.toml` and applied on the next start (the
+  network session starts with the game).
 - Fight traffic: the guest's own XNet/Winsock sockets
   (`NetDll_*`, XNADDR↔IN_ADDR conversion already implemented in the
   SDK) carry gameplay packets between consoles. **Phase 3:** publish

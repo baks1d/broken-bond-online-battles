@@ -89,6 +89,16 @@ struct GameConfig {
 
   // Launcher interface: en (default), pt_BR, fr, de, es, it, ru.
   std::string launcher_language = "en";
+
+  // Online relay (F1 menu, Advanced): the session host and the guest's
+  // Xbox Live sign-in report. Saved as the net_* / roam_network /
+  // xlive_relay cvars in broken_bond.toml; applied at the next start
+  // (the network session starts with the game).
+  bool roam_network = false;
+  bool xlive_relay = false;
+  std::string net_host = "127.0.0.1";
+  int net_port = 7777;
+  std::string net_name = "Player1";
 };
 
 class ConfigManager {

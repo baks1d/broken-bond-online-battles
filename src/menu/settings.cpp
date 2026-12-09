@@ -382,6 +382,44 @@ std::vector<PanelRow> Settings::Rows(int group) {
     toggle("triple_buffering", TextId::TripleBufferingLabel, TextId::TripleBufferingDescription, &GameConfig::triple_buffering);
     toggle("skip_pipeline_draws", TextId::SkipPipelineDrawsLabel, TextId::SkipPipelineDrawsDescription,
            &GameConfig::skip_pipeline_draws);
+    rows.push_back({"roam_network", Text("net-roam-network"), Bool(config_.roam_network), Text("net-roam-network-help"),
+        config_.roam_network != initial_.roam_network, true, {Text("off"), Text("on")}, config_.roam_network ? 1 : 0,
+        [this](int value) { Change("roam_network", [value](GameConfig& c) { c.roam_network = value != 0; }); }, {}});
+    rows.push_back({"xlive_relay", Text("net-xlive-relay"), Bool(config_.xlive_relay), Text("net-xlive-relay-help"),
+        config_.xlive_relay != initial_.xlive_relay, true, {Text("off"), Text("on")}, config_.xlive_relay ? 1 : 0,
+        [this](int value) { Change("xlive_relay", [value](GameConfig& c) { c.xlive_relay = value != 0; }); }, {}});
+    {
+      std::vector<std::string> hosts{"127.0.0.1", "localhost", "192.168.100.1", "192.168.0.192"};
+      int host_index = 0;
+      for (size_t i = 0; i < hosts.size(); ++i) if (hosts[i] == config_.net_host) host_index = int(i);
+      if (config_.net_host != hosts[size_t(host_index)]) {
+        host_index = int(hosts.size());
+        hosts.push_back(config_.net_host);
+      }
+      rows.push_back({"net_host", Text("net-host"), hosts[size_t(host_index)], Text("net-host-help"),
+          config_.net_host != initial_.net_host, true, hosts, host_index,
+          [this, hosts](int value) { Change("net_host", [value, hosts](GameConfig& c) { c.net_host = hosts.at(size_t(value)); }); }, {}});
+      std::vector<std::string> ports{"7777", "7778", "7779", "7780"};
+      int port_index = 0;
+      for (size_t i = 0; i < ports.size(); ++i) if (ports[i] == std::to_string(config_.net_port)) port_index = int(i);
+      if (std::to_string(config_.net_port) != ports[size_t(port_index)]) {
+        port_index = int(ports.size());
+        ports.push_back(std::to_string(config_.net_port));
+      }
+      rows.push_back({"net_port", Text("net-port"), ports[size_t(port_index)], Text("net-port-help"),
+          config_.net_port != initial_.net_port, true, ports, port_index,
+          [this, ports](int value) { Change("net_port", [value, ports](GameConfig& c) { c.net_port = std::stoi(ports.at(size_t(value))); }); }, {}});
+      std::vector<std::string> names{"Player1", "Player2", "Naruto", "Sasuke"};
+      int name_index = 0;
+      for (size_t i = 0; i < names.size(); ++i) if (names[i] == config_.net_name) name_index = int(i);
+      if (config_.net_name != names[size_t(name_index)]) {
+        name_index = int(names.size());
+        names.push_back(config_.net_name);
+      }
+      rows.push_back({"net_name", Text("net-name"), names[size_t(name_index)], Text("net-name-help"),
+          config_.net_name != initial_.net_name, true, names, name_index,
+          [this, names](int value) { Change("net_name", [value, names](GameConfig& c) { c.net_name = names.at(size_t(value)); }); }, {}});
+    }
     rows.push_back({"crash_reporting", Text("crash-reporting"), Bool(config_.crash_reporting), Text("crash-reporting-help"),
         config_.crash_reporting != initial_.crash_reporting, true, {Text("off"), Text("on")}, config_.crash_reporting ? 1 : 0,
         [this](int value) { Change("crash_reporting", [value](GameConfig& config) {
@@ -468,6 +506,8 @@ std::vector<PanelRow> Settings::Rows(int group) {
     if (group == 4 && row.id == "show_fps_overlay") row.section = Text("overlay-section");
     if (group == 4 && row.id == "max_frame_latency") row.section = Text("performance-section");
     if (group == 4 && row.id == "crash_reporting") row.section = Text("diagnostics-section");
+    if (group == 4 && (row.id == "roam_network" || row.id == "xlive_relay" ||
+                       row.id.rfind("net-", 0) == 0)) row.section = Text("network-section");
   }
   return rows;
 }
