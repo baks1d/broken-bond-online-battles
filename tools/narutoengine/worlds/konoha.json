@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "id": "konoha_hokage",
+  "guest_request": "580027bd",
+  "network_world": "580027bc",
+  "coordinate_system": "guest XYZ, XY horizontal, Z elevation; units uncalibrated",
+  "sector_size": 64,
+  "max_players_target": 32,
+  "points": [
+    {
+      "id": "spawn_plaza",
+      "kind": "spawn",
+      "position": [
+        172.958,
+        -15.328,
+        -1.944
+      ],
+      "evidence": "docs/online-server.md recorded live-probe spawn; not identified as Hokage plaza"
+    },
+    {
+      "id": "hokage_building",
+      "kind": "landmark",
+      "position": null,
+      "evidence": "unverified: locate in original map"
+    },
+    {
+      "id": "hokage_square",
+      "kind": "landmark",
+      "position": null,
+      "evidence": "unverified: locate in original map"
+    }
+  ],
+  "zones": [],
+  "assets": []
+}
