@@ -282,6 +282,16 @@ class RoamServerTest(unittest.TestCase):
         self.server.handle(b"NRBATTLELEAVE1 bbbb 1\n", B, T + 0.4)
         self.assertEqual(self.server.battles, {})
 
+    def test_discover_lists_battles_without_joining(self):
+        self._near_merchant(self.server, "aaaa", "Naruto", A)
+        self.server.handle(b"NRBATTLE1 aaaa ArenaNight\n", A, T + 0.1)
+        replies = [p.decode() for p, _ in
+                   self.server.handle(b"NRDISCOVER1\n", B, T + 0.2)]
+        self.assertEqual(len(replies), 1)
+        self.assertTrue(replies[0].startswith("NRDISCOVEROK1 name=NarutoRoam players=1 battles=1"))
+        self.assertIn("NRBAT1 1 ArenaNight Naruto 1 lobby", replies[0])
+        self.assertNotIn("bbbb", self.server.players)  # prober did not join
+
     def test_name_sanitized(self):
         self.assertEqual(sanitize_name("Naruto!"), "Naruto_")
         self.assertEqual(sanitize_name(""), "Player")

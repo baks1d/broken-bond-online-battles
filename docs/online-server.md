@@ -184,6 +184,35 @@ fork at the same build plus their own extracted game files;
 `python tools/network/e2e_online_test.py` covers the whole lobby flow
 (`battle_create/list/join/ready/start/hit_ko` checks).
 
+### Playing through a Hamachi-style VPN (Nebula, open source)
+
+Port-forwards are the annoying part of hosting at home. The supported
+alternative is a private mesh VPN — the same workflow as Hamachi, with
+the open-source [Nebula](https://github.com/slackhq/nebula) (lighthouse
+at the host, virtual IPs in `192.168.100.0/24`; any other VPN —
+Hamachi/Tailscale/Radmin — works too, discovery is just UDP on the
+virtual subnet):
+
+```powershell
+# Host PC (elevated; forward UDP 4242 to this PC or host the lighthouse on a VPS)
+.\scripts\vpn\host-battle-vpn.ps1
+# Once per friend: bundle with CA + their cert (virtual 192.168.100.N)
+.\scripts\vpn\setup-battle-vpn.ps1 -Role Player -PublicHost <host public IP> -Index 2
+# Friend PC (elevated): joins the VPN, then lists battles on the subnet
+.\scripts\vpn\join-battle-vpn.ps1 -PublicHost <host public IP> -Index 2 -Name Friend
+```
+
+`setup-battle-vpn.ps1` downloads the pinned Nebula release, generates
+the CA and per-player certificates and writes ready configs (validated
+with `nebula -test`); the host script also starts the battle relay.
+Battle discovery is probe-based, not a central directory:
+`scripts/find-battles.ps1` sends `NRDISCOVER1` (broadcast on LAN
+interfaces and/or a unicast sweep of the VPN subnet —
+`-ScanSubnet 192.168.100`, since broadcast often does not cross VPNs)
+and prints every answering server with its open battles
+(`battle #1 'Arena' host=Naruto players=1 state=lobby`). Join the listed
+server with `play-online-battle.ps1 -ServerHost 192.168.100.1`.
+
 ## 7. Limitations (read before exposing it)
 
 - **No authentication or encryption.** The client token is self-chosen;

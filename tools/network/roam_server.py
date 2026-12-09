@@ -38,6 +38,9 @@ are ignored by them):
 
 Battle lobby (Xbox Live style sessions; server tracks HP and the winner):
 
+  NRDISCOVER1                            Hamachi-style LAN/VPN scan probe:
+                                       -> NRDISCOVEROK1 ... (status fields)
+                                          + NRBAT1 lines, no join needed
   NRBATTLE1 <token> <name>             create a battle session (you host)
   NRBATTLES1 <token>                   -> NRBATTLE_LIST1 + NRBAT1 lines
   NRBATTLEJOIN1 <token> <bid>          join a lobby
@@ -303,6 +306,17 @@ class RoamServer:
                       f"max={self.max_players} uptime={uptime} tick={self.tick} "
                       f"npcs={len(NPCS)} battles={len(self.battles)}\n")
             return [(status.encode("ascii"), addr)]
+        if parts[0] == "NRDISCOVER1" and len(parts) == 1:
+            self.expire(now)
+            uptime = max(0, int(now - self._started))
+            lines = [f"NRDISCOVEROK1 name={self.name} players={len(self.players)} "
+                     f"battles={len(self.battles)} uptime={uptime}"]
+            for b in sorted(self.battles.values(), key=lambda x: x["id"]):
+                host = self.players.get(b["host"])
+                lines.append(
+                    f"NRBAT1 {b['id']} {b['name']} {host.name if host else '?'} "
+                    f"{len(b['members'])} {b['state']}")
+            return [(("\n".join(lines) + "\n").encode("ascii"), addr)]
         if parts[0] in ("NRHELLO1", "NRHELLO2") and len(parts) == 3 \
                 and TOKEN.fullmatch(parts[1]):
             token = parts[1].lower()
