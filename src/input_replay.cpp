@@ -34,6 +34,8 @@
 #endif
 
 #include <algorithm>
+#include <array>
+#include <limits>
 #include <atomic>
 #include <functional>
 #include <chrono>
@@ -56,6 +58,7 @@
 #include <rex/input/sdl/sdl_input_driver.h>
 #ifdef _WIN32
 #include <rex/input/xinput/xinput_input_driver.h>
+#include <windows.h>
 #endif
 #include <rex/cvar.h>
 #include <rex/logging.h>
@@ -254,6 +257,80 @@ class RecordingDriver final : public InputDriver {
   std::set<DeviceId> devices_;
 };
 
+#ifdef _WIN32
+// This is one game-local controller. A small immutable publication is read
+// from the validated scratch profile; no OS input or command interface.
+class LivePad {
+ public:
+  explicit LivePad(std::filesystem::path mailbox) : mailbox_(std::move(mailbox)),
+      expected_(LR"(\\?\)" + mailbox_.wstring()) {}
+  Pad Poll() {
+    using namespace std::chrono;
+    const auto now = steady_clock::now();
+    if (now >= next_poll_) {
+      next_poll_ = now + milliseconds(25);
+      Read(now);
+    }
+    if (active_ && now >= expires_) {
+      active_ = false;
+      pad_ = {};
+      pad_.packet = ++packet_;
+      REXLOG_INFO("[roam-live] neutral after seq={}", last_seq_);
+    }
+    return pad_;
+  }
+ private:
+  void Read(std::chrono::steady_clock::time_point now) {
+    // Refuse device paths, links, directories, and a renamed scratch directory.
+    const HANDLE file = CreateFileW(mailbox_.c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+    BY_HANDLE_FILE_INFORMATION info{};
+    std::array<wchar_t, 1024> resolved{};
+    const DWORD path_len = GetFinalPathNameByHandleW(file, resolved.data(),
+        static_cast<DWORD>(resolved.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    std::array<char, 129> bytes{};
+    DWORD count = 0;
+    const bool ok = path_len && path_len < resolved.size() &&
+        CompareStringOrdinal(resolved.data(), static_cast<int>(path_len),
+            expected_.c_str(), static_cast<int>(expected_.size()), TRUE) == CSTR_EQUAL &&
+        GetFileType(file) == FILE_TYPE_DISK && GetFileInformationByHandle(file, &info) &&
+        !(info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) &&
+        info.nNumberOfLinks == 1 && info.nFileSizeHigh == 0 &&
+        info.nFileSizeLow > 0 && info.nFileSizeLow <= 128 &&
+        ReadFile(file, bytes.data(), 129, &count, nullptr) && count == info.nFileSizeLow;
+    CloseHandle(file);
+    if (!ok) return;
+    for (size_t i = 0; i < count; ++i)
+      if ((bytes[i] < ' ' || bytes[i] > '~') && bytes[i] != '\n' && bytes[i] != '\r') return;
+    std::istringstream read(std::string(bytes.data(), count));
+    std::string version, extra;
+    int64_t seq, ttl, buttons, lt, rt, lx, ly, rx, ry;
+    if (!(read >> version >> seq >> ttl >> buttons >> lt >> rt >> lx >> ly >> rx >> ry) ||
+        (read >> extra) || version != "NRLIVE1" ||
+        seq <= last_seq_ || seq > 1000000000 || ttl < 10 || ttl > 1500 ||
+        buttons < 0 || buttons > 0xFFFF || (buttons & ~0xF3FF) != 0 ||
+        lt < 0 || lt > 255 || rt < 0 || rt > 255) return;
+    for (const int64_t v : {lx, ly, rx, ry})
+      if (v < -32768 || v > 32767) return;
+    last_seq_ = seq;
+    expires_ = now + std::chrono::milliseconds(ttl);
+    pad_ = {++packet_, uint32_t(buttons), uint32_t(lt), uint32_t(rt),
+            int32_t(lx), int32_t(ly), int32_t(rx), int32_t(ry)};
+    active_ = true;
+    REXLOG_INFO("[roam-live] accepted seq={} ttl_ms={}", seq, ttl);
+  }
+  std::filesystem::path mailbox_;
+  std::wstring expected_;
+  std::chrono::steady_clock::time_point next_poll_{}, expires_{};
+  int64_t last_seq_ = 0;
+  uint32_t packet_ = 0;
+  Pad pad_{};
+  bool active_ = false;
+};
+#endif
+
 // The recorded devices, as one driver. By default a read gets the state the
 // device had at the same input-clock time. With
 // REX_NATIVE_INPUT_REPLAY_CLOCK=reads a device's n-th read gets the state of
@@ -272,6 +349,18 @@ class ReplayDriver final : public InputDriver {
  public:
   explicit ReplayDriver(bool by_time) : InputDriver(nullptr, 0), by_time_(by_time), lifetime_(std::make_shared<std::atomic<ReplayDriver*>>(this)) {}
   ~ReplayDriver() override { lifetime_->store(nullptr); }
+#ifdef _WIN32
+  void EnableLive(const std::filesystem::path& mailbox) {
+    live_ = std::make_unique<LivePad>(mailbox);
+    DeviceInfo info{};
+    info.id = DeviceId(1);
+    info.name = "Isolated live probe";
+    info.synthetic = false;
+    devices_.push_back(info);
+    tracks_[1].ports.push_back({0, 0});
+    has_ports_ = true;
+  }
+#endif
   std::unique_ptr<rex::input::DeviceAssignment> Assignment() {
     if(!has_ports_)return std::make_unique<rex::input::SlotAssignment>();
     return std::make_unique<ReplayAssignment>([lifetime=lifetime_](uint32_t user,std::vector<DeviceId>& out){
@@ -346,6 +435,13 @@ class ReplayDriver final : public InputDriver {
     std::lock_guard lock(mutex_);
     auto it = tracks_.find(uint64_t(id));
     if (it == tracks_.end()) return X_ERROR_DEVICE_NOT_CONNECTED;
+#ifdef _WIN32
+    if (live_) {
+      const auto pad = live_->Poll();
+      if (out_state) FillState(pad, out_state);
+      return X_ERROR_SUCCESS;
+    }
+#endif
     Track& track = it->second;
     const uint64_t at = by_time_ ? t : track.state_reads++;
     while (track.next_state < track.states.size() && track.states[track.next_state].first <= at) ++track.next_state;
@@ -416,6 +512,9 @@ class ReplayDriver final : public InputDriver {
     ended_ = true;
     REXLOG_INFO("[broken_bond] input replay: end of the recording ({:.1f} s recorded)", end_us_ / 1e6);
   }
+#ifdef _WIN32
+  std::unique_ptr<LivePad> live_;
+#endif
   const bool by_time_;
   InputClock clock_;
   std::mutex mutex_;
@@ -491,6 +590,22 @@ std::unique_ptr<rex::system::IInputSystem> DefaultInput(bool tool_mode) {
 }
 
 }  // namespace
+
+#ifdef _WIN32
+std::unique_ptr<rex::system::IInputSystem> CreateLiveProbeInputSystem(
+    bool tool_mode, const std::filesystem::path& mailbox) {
+  // A probe never adds the user's physical devices.
+  if (tool_mode) return DefaultInput(true);
+  auto input = std::make_unique<rex::input::InputSystem>(nullptr);
+  auto driver = std::make_unique<ReplayDriver>(true);
+  driver->EnableLive(mailbox);
+  auto assignment = driver->Assignment();
+  input->AddDriver(Gate(std::move(driver)));
+  input->SetDeviceAssignment(std::move(assignment));
+  REXLOG_INFO("[roam-live] isolated controller ready");
+  return input;
+}
+#endif
 
 std::unique_ptr<rex::system::IInputSystem> CreateInputSystem(bool tool_mode) {
   const char* record = Variable("REX_NATIVE_INPUT_RECORD");

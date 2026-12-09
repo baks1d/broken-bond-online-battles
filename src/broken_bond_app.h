@@ -112,6 +112,11 @@ class FullscreenShortcuts : public rex::ui::WindowInputListener {
   }
 };
 
+#if defined(_WIN32) && defined(BROKENBOND_NATIVE_RENDERER_BOOTSTRAP)
+REXCVAR_DEFINE_BOOL(roam_live_probe, false, "broken_bond/Development",
+                    "Enable a game-only virtual controller in an explicit local roam-live-* profile");
+#endif
+
 class BrokenBondApp : public rex::ReXApp {
  public:
   using rex::ReXApp::ReXApp;
@@ -126,6 +131,13 @@ class BrokenBondApp : public rex::ReXApp {
     // Input recording and replay for test boots (input_replay.cpp); the SDK's
     // default input system when neither is asked for.
     config.input_factory = CreateInputSystem;
+#if defined(_WIN32) && defined(BROKENBOND_NATIVE_RENDERER_BOOTSTRAP)
+    if (!roam_mailbox_.empty()) {
+      config.input_factory = [mailbox = roam_mailbox_](bool tool_mode) {
+        return CreateLiveProbeInputSystem(tool_mode, mailbox);
+      };
+    }
+#endif
 #ifdef BROKENBOND_NATIVE_RENDERER_BOOTSTRAP
     // The native renderer replaces the Xenos plugin when renderer = "native".
     gpu::host::Configure(config);
@@ -167,6 +179,32 @@ class BrokenBondApp : public rex::ReXApp {
       }
       auto paths = ResolvePaths(*environment.value, cli);
       if (!paths) return FailDataBootstrap(paths.error);
+#if defined(_WIN32) && defined(BROKENBOND_NATIVE_RENDERER_BOOTSTRAP)
+      if (REXCVAR_GET(roam_live_probe)) {
+        const auto directory = std::filesystem::canonical(paths.value->data_root);
+        const auto repository = std::filesystem::canonical(environment.value->repository_dir);
+        const auto folder = directory.filename().wstring();
+        const auto remainder = folder.substr(std::min<size_t>(10, folder.size()));
+        const auto attr = GetFileAttributesW(paths.value->data_root.c_str());
+        if (rex::cvar::GetFlagSource("roam_live_probe") != rex::cvar::Source::kCommandLine ||
+            !cli.data_root || !cli.user_data_root || !cli.cache_root ||
+            !paths.value->session_override || directory.parent_path() != repository.parent_path() ||
+            !folder.starts_with(L"roam-live-") || remainder.empty() ||
+            remainder.size() > 40 || remainder.find_first_not_of(L"0123456789-") != std::wstring::npos ||
+            attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_REPARSE_POINT) ||
+            paths.value->user_data_root.lexically_normal() != directory / "user" ||
+            paths.value->cache_root.lexically_normal() != directory / "cache" ||
+            paths.value->log_dir.lexically_normal() != directory / "logs") {
+          return FailDataBootstrap("Live probe requires an isolated, explicit roam-live-* scratch directory beside the native repository.");
+        }
+        for (const auto& child : {"user", "cache", "logs", "frames"}) {
+          const auto state = GetFileAttributesW((directory / child).c_str());
+          if (state != INVALID_FILE_ATTRIBUTES && (state & FILE_ATTRIBUTE_REPARSE_POINT))
+            return FailDataBootstrap("Live probe refuses redirected scratch directories.");
+        }
+        roam_mailbox_ = directory / "controller.txt";
+      }
+#endif
       auto prepared = PrepareData(*paths.value, *environment.value, cli);
       if (!prepared) return FailDataBootstrap(prepared.error);
       auto writable = ValidateWritablePaths(prepared.value->paths);
@@ -526,6 +564,9 @@ class BrokenBondApp : public rex::ReXApp {
 
   // The data folder of the session (SetupEnvironment). Declared first, so its
   // lock outlives every member that writes into the folder.
+#if defined(_WIN32) && defined(BROKENBOND_NATIVE_RENDERER_BOOTSTRAP)
+  std::filesystem::path roam_mailbox_;
+#endif
   std::optional<broken_bond::data::PreparedData> prepared_data_;
   std::optional<broken_bond::data::Environment> data_environment_;
   broken_bond::data::Overrides data_cli_;
