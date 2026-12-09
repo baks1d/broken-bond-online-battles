@@ -1,5 +1,7 @@
 #include "region.h"
 #include "guest_observer.h"
+#include "resource_cache.h"
+#include "world_wire.h"
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -50,5 +52,27 @@ int main() {
   check(tracker.Observe(*observation).center==Sector{2,-1},"guest coordinate mapping");
   tracker.StopWorld();
   check(tracker.NeedsReset(*observation),"stop invalidates world");
+  ResourceCache cache(12);
+  check(cache.Insert("a",Bytes(8)),"cache insert");
+  auto pinned=cache.Find("a");
+  check(pinned && !cache.Insert("b",Bytes(8)) && cache.ResidentBytes()==8,"pinned budget");
+  pinned.reset();
+  check(cache.Insert("b",Bytes(8)) && !cache.Find("a") && cache.ResidentBytes()==8,"LRU eviction");
+  check(!cache.Insert("b",Bytes(2)),"immutable key");
+  auto pin=cache.Find("b");
+  check(!cache.Evict("b"),"pinned eviction blocked");
+  pin.reset();
+  check(cache.Evict("b") && cache.ResidentBytes()==0,"released bytes");
+  auto input_packet=wire::Encode(wire::InputMessage{kKonohaNetworkWorld,{42,0.5,-1}});
+  auto input_decoded=wire::DecodeInput(input_packet);
+  check(input_decoded && input_decoded->input.sequence==42 && input_decoded->input.y==-1,"input codec");
+  input_packet.pop_back();
+  check(!wire::DecodeInput(input_packet),"truncated input");
+  auto packet=wire::Encode(wire::SnapshotMessage{kKonohaNetworkWorld,region.TickNumber(),region.Snapshot(1,1000)});
+  check(packet.size()==20+31*24 && packet.size()<wire::kMaxPacket,"snapshot packet budget");
+  auto decoded=wire::DecodeSnapshot(packet);
+  check(decoded && decoded->players.size()==31 && decoded->world==kKonohaNetworkWorld,"snapshot codec");
+  packet.push_back(0);
+  check(!wire::DecodeSnapshot(packet),"trailing bytes rejected");
   std::cout<<"Entity, collision and regional simulation tests passed\n";
 }
