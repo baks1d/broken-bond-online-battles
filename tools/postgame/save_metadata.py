@@ -9,6 +9,7 @@ SIZE = 163_840
 MAGIC = b"UBISG"
 VERSION = 3
 WORLD_OFFSET = 37
+SECONDARY_WORLD_OFFSET = 781
 STREAM_OFFSET = 789
 CHECKSUM_OFFSET = 9
 CHECKSUM_PAYLOAD_OFFSET = 13
@@ -65,6 +66,9 @@ def inspect_save(data):
     if envelope_checksum(data) != stored:
         raise ValueError("UBISG checksum mismatch")
     world = int.from_bytes(data[WORLD_OFFSET:WORLD_OFFSET + 4], "big")
+    secondary_world = int.from_bytes(
+        data[SECONDARY_WORLD_OFFSET:SECONDARY_WORLD_OFFSET + 4], "big"
+    )
     streams = compressed_stream_metadata(data)
     compressed_bytes = streams[0]["compressed_bytes"] if streams else None
     decoded_bytes = streams[0]["decoded_bytes"] if streams else None
@@ -72,6 +76,8 @@ def inspect_save(data):
         "format": "UBISG",
         "version": version,
         "world_key_observed_at_offset_37": f"{world:08x}",
+        "world_key_observed_at_offset_781": f"{secondary_world:08x}",
+        "world_keys_agree": world == secondary_world,
         "known_world": WORLD_NAMES.get(world),
         "has_world_key": world not in (0, 0xFFFFFFFF),
         "known_zlib_body_bytes": compressed_bytes,

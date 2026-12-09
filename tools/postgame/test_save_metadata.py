@@ -3,13 +3,22 @@ from tempfile import TemporaryDirectory
 import unittest
 import zlib
 
-from save_metadata import SIZE, STREAM_OFFSET, WORLD_OFFSET, envelope_checksum, inspect_profile, inspect_save
+from save_metadata import (
+    SECONDARY_WORLD_OFFSET,
+    SIZE,
+    STREAM_OFFSET,
+    WORLD_OFFSET,
+    envelope_checksum,
+    inspect_profile,
+    inspect_save,
+)
 
 
 def sample(key=0xE1000FF4, body=b""):
     data = bytearray(SIZE)
     data[:9] = b"UBISG\x00\x00\x00\x03"
     data[WORLD_OFFSET:WORLD_OFFSET + 4] = key.to_bytes(4, "big")
+    data[SECONDARY_WORLD_OFFSET:SECONDARY_WORLD_OFFSET + 4] = key.to_bytes(4, "big")
     if body:
         blocks = (body,) if isinstance(body, bytes) else body
         encoded = b"".join(zlib.compress(block) for block in blocks)
@@ -22,6 +31,8 @@ class SaveMetadataTests(unittest.TestCase):
     def test_world_and_compression_not_completion(self):
         row = inspect_save(sample(body=b"sample decoded content" * 100))
         self.assertEqual(row["known_world"], "KonohaG01 list")
+        self.assertEqual(row["world_key_observed_at_offset_781"], "e1000ff4")
+        self.assertTrue(row["world_keys_agree"])
         self.assertEqual(row["known_zlib_decoded_bytes"], 2200)
         self.assertEqual(row["completed_story_and_unlocks"], "unverified")
 
