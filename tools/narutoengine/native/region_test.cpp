@@ -1,4 +1,5 @@
 #include "region.h"
+#include "guest_observer.h"
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -37,5 +38,17 @@ int main() {
     region.Tick();
     check(collision.IsFree(region.PlayerState(1)->position),"no collision escape");
   }
+  std::array<float,16> matrix{};
+  matrix[12]=172.958f; matrix[13]=-15.328f; matrix[14]=-1.944f;
+  check(!ObserveGuest(kKonohaNetworkWorld,0,9,matrix,true),"no player lock");
+  check(!ObserveGuest(kKonohaNetworkWorld,9,10,matrix,true),"other object");
+  auto observation=ObserveGuest(kKonohaNetworkWorld,9,9,matrix,true);
+  check(observation.has_value(),"observed player");
+  GuestWorldTracker tracker;
+  check(tracker.NeedsReset(*observation),"initial reset");
+  tracker.StartWorld(observation->world);
+  check(tracker.Observe(*observation).center==Sector{2,-1},"guest coordinate mapping");
+  tracker.StopWorld();
+  check(tracker.NeedsReset(*observation),"stop invalidates world");
   std::cout<<"Entity, collision and regional simulation tests passed\n";
 }
