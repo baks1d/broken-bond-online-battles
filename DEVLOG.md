@@ -31,3 +31,11 @@
 
 - Plume, its four renderer dependencies, and all five pinned XenosRecomp dependencies were downloaded at the expected revisions. LLVM archive checksum matched.
 - The recursive ReXGlue checkout reached the pinned submodules but Windows denied creation of git symlinks, including libmspack/cabextract/mspack/lzxd.c; MoltenVK and o1heap also reported permission denied. Upstream explicitly checks libmspack for real symlinks before building. No Developer Mode, registry or policy changes were made. Source compilation cannot begin with this checkout until Windows permits the documented symlink-capable checkout.
+
+### Source checkout unblocked
+
+- The owner approved a one-time elevated Git checkout only. Windows UAC repair completed with exit 0. Only absent mode-120000 symlinks in the incomplete Git submodules were restored; no Windows settings or permissions were changed. Verified libmspack lzxd.c is a real symbolic link and recursive submodules match their pinned commits.
+- Project-local LLVM 19.1.5 runs with target x86_64-pc-windows-msvc; no global installation or PATH change.
+- Upstream synthetic shader container tests passed: 9/9 with Python 3.14.
+- Portable D3D12 baseline reported 7,482 pipelines (6,691 created and 791 already present) with zero failures, and displayed the game window at 30.0 FPS. No Fight Mode or Story scene asserted.
+- The separate source build was started without an elevated Windows token; SDK CMake identified Clang 19.1.5 and successfully completed C and C++ ABI checks. Build completion has not yet been verified.
