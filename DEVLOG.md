@@ -26,3 +26,8 @@
 - CMake 3.31.6, Ninja 1.12.1, and Windows SDK 10.0.26100.0 verified. Official portable LLVM 19.1.5 archive verified using SHA-256 467d1a73ca938f47734af3baac2e78c5e730285469096ee088bb5c9590cabd70 published in the Bazel toolchains LLVM checksum catalog: https://github.com/bazel-contrib/toolchains_llvm/blob/master/toolchain/distributions/github.jsonc
 - A Windows source-build pipeline is queued: patched ReXGlue SDK, C++ generation, then native D3D12 build. The first graphics build is intentionally D3D12-only; upstream Vulkan-backed tests and packaging require separate validation. Local logs go to the sibling build-logs folder.
 - Parallel resource inspection verified the original naruto.bf has the BF64 signature and 1,780 indexed records with matching length prefixes. This is a verified archive catalog, not a 3D scene decoder or editor.
+
+### Source-build blocker
+
+- Plume, its four renderer dependencies, and all five pinned XenosRecomp dependencies were downloaded at the expected revisions. LLVM archive checksum matched.
+- The recursive ReXGlue checkout reached the pinned submodules but Windows denied creation of git symlinks, including libmspack/cabextract/mspack/lzxd.c; MoltenVK and o1heap also reported permission denied. Upstream explicitly checks libmspack for real symlinks before building. No Developer Mode, registry or policy changes were made. Source compilation cannot begin with this checkout until Windows permits the documented symlink-capable checkout.
