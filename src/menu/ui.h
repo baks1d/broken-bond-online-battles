@@ -88,6 +88,11 @@ class Ui final : public rex::ui::UIDrawer, public rex::ui::WindowInputListener {
   void ShowShortcutHint(std::string message, std::chrono::milliseconds delay = {});
   bool HintShown() const { return hint_shown_; }
   void SetShadersVisible(bool visible, uint32_t pending = 0, float progress = -1);
+  // The ONLINE badge of the free-roam session (badge.rml): a small pill in
+  // the top-right corner over the game. Independent of Shown(): it shows
+  // alone and does not take input or the frames of the menus.
+  void SetOnline(bool visible, const std::string& name);
+  bool BadgeShown() const { return badge_shown_.load(); }
   // A document is shown (any thread): the native mode draws frames then.
   bool Shown() const { return fps_visible_.load() || setup_shown_.load() || panel_shown_.load() ||
                               controls_shown_.load() || overlay_shown_.load() ||
@@ -112,6 +117,9 @@ class Ui final : public rex::ui::UIDrawer, public rex::ui::WindowInputListener {
   std::unique_ptr<MenuEvents> overlay_events_, status_events_;
   Rml::ElementDocument* overlay_ = nullptr;
   Rml::ElementDocument* status_ = nullptr;
+  Rml::ElementDocument* badge_ = nullptr;
+  std::atomic<bool> badge_shown_{false};
+  std::string badge_name_;
   // A dialog can show alone over the game (the crash report question): its
   // answer runs on the next frame, so it keeps the frames coming too.
   std::atomic<bool> overlay_shown_{false}, status_shown_{false}, game_menu_enabled_{false}, dialog_shown_{false};

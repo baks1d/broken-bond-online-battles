@@ -23,6 +23,7 @@
 // its files was not measured.
 #include "gpu/common/title_loading.h"
 #include "gpu/host/services.h"
+#include "network/roam_net.h"
 #include "gpu/d3d/d3d.h"
 #include "gpu/d3d/frame.h"
 #include "gpu/shaders/pipelines.h"
@@ -126,11 +127,24 @@ REX_HOOK_RAW(sub_827B6A18) {
 
 // This records the request at the original queue, not merely its eventual WOW
 // sector callback. The opcode and value are raw guest arguments, not proof of
-// WOL selection or player spawn. Do not retain, dereference or change requests.
+// WOL selection or player spawn. Do not retain or dereference requests.
+//
+// The network free-roam mode (roam_network, network/roam_net.h) is the one
+// exception: Story's first transition queues the prologue WOL 5100c709
+// (opcodes 2 and 3); with the mode on, that pair is redirected to the
+// original E3 demo WOL 580027bd, the walkable Konoha of the demo, so every
+// client enters the same open world instead of the prologue fight. Nothing
+// else is substituted, and nothing changes with the mode off.
 REX_HOOK_RAW(sub_827B40E0) {
   if (REXCVAR_GET(free_roam_trace)) {
     REXLOG_INFO("[roam-trace] world-request opcode={} value={:08x} caller={:08x}",
                 ctx.r4.u32, ctx.r5.u32, uint32_t(ctx.lr));
+  }
+  if (REXCVAR_GET(roam_network) && ctx.r5.u32 == 0x5100C709u &&
+      (ctx.r4.u32 == 2 || ctx.r4.u32 == 3)) {
+    ctx.r5.u32 = 0x580027BD;
+    REXLOG_INFO("[roam-net] free-roam world request opcode={} 5100c709 -> 580027bd (Konoha demo)",
+                ctx.r4.u32);
   }
   __imp__sub_827B40E0(ctx, base);
 }

@@ -125,11 +125,13 @@ bool Ui::Initialize(rex::ui::ImmediateDrawer& drawer, rex::ui::Presenter* presen
   context_ = Rml::CreateContext("game", {1, 1});
   fps_ = context_ ? context_->LoadDocument("fps.rml") : nullptr;
   status_ = context_ ? context_->LoadDocument("status.rml") : nullptr;
+  badge_ = context_ ? context_->LoadDocument("badge.rml") : nullptr;
   if (status_) {
     status_events_ = std::make_unique<MenuEvents>();
     status_->AddEventListener("click", status_events_.get());
   }
   if (!fps_) REXLOG_WARN("[broken_bond] UI: the frame rate document did not load");
+  if (!badge_) REXLOG_WARN("[broken_bond] UI: the online badge document did not load");
   rate_time_ = std::chrono::steady_clock::now();
   pad_.Initialize();
   return context_ != nullptr;
@@ -144,6 +146,7 @@ void Ui::Shutdown() {
   if (status_) status_->RemoveEventListener("click", status_events_.get());
   status_events_.reset(); status_ = nullptr;
   status_shown_ = false; game_menu_enabled_ = false; toggle_menu_ = {};
+  badge_ = nullptr; badge_shown_ = false; badge_name_.clear();
   CancelKeyCapture();
   HideDialog();
   panel_.Hide();
@@ -169,6 +172,20 @@ void Ui::SetFpsVisible(bool visible) {
   if (!fps_ || visible == fps_visible_.load()) return;
   fps_visible_ = visible;
   UpdateDocuments();
+}
+
+void Ui::SetOnline(bool visible, const std::string& name) {
+  if (!badge_ || (badge_shown_.load() == visible && badge_name_ == name)) return;
+  badge_shown_ = visible;
+  badge_name_ = name;
+  if (Rml::Element* label = badge_->GetElementById("name"))
+    label->SetInnerRML(Rml::StringUtilities::EncodeRml(name));
+  badge_->SetClass("named", !name.empty());
+  if (visible) {
+    badge_->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+  } else {
+    badge_->Hide();
+  }
 }
 
 bool Ui::ShowSetup(const SetupScreen::State& state, SetupScreen::Actions actions) {

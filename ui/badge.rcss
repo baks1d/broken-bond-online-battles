@@ -1,0 +1,48 @@
+/* The ONLINE badge of the free-roam session: a small pill in the top-right
+   corner over the game. It replaces the single-player counters the HUD filter
+   removes (gpu/d3d/roam_hud.h): the session is online and this is the
+   player's name. Sizes are in dp, as the rest of the port's documents. */
+body {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+#badge {
+  position: absolute;
+  right: 18dp;
+  top: 14dp;
+  padding: 6dp 14dp 6dp 11dp;
+  border-radius: 14dp;
+  background-color: #0c0e0c9e;
+  font-family: "Roboto Condensed";
+  font-size: 15dp;
+  letter-spacing: 1.5dp;
+  color: #d8f5dc;
+}
+
+#dot {
+  display: inline-block;
+  width: 9dp;
+  height: 9dp;
+  margin-right: 8dp;
+  border-radius: 5dp;
+  background-color: #50eb78;
+}
+
+#label {
+  font-weight: bold;
+  color: #8dffa8;
+}
+
+#name {
+  display: none;
+  margin-left: 9dp;
+  letter-spacing: 0;
+  color: #c8c8c8;
+}
+
+body.named #name {
+  display: inline;
+}

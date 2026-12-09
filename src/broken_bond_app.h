@@ -31,6 +31,8 @@
 #include "fps_overlay.h"
 #include "game_image.h"
 #include "gpu/common/platform.h"
+#include "gpu/common/title_loading.h"
+#include "gpu/d3d/roam_hud.h"
 #include "graphics_device.h"
 #include "launch_arguments.h"
 #include "input_replay.h"
@@ -67,6 +69,7 @@ REXCVAR_DEFINE_STRING(data_root, "", "broken_bond/Storage",
 #include "menu/text.h"
 #include "menu/ui.h"
 #include "menu/update_checker.h"
+#include "network/roam_net.h"
 #include "port_version.h"
 #include "sentry_reporting.h"
 #include "wine.h"
@@ -385,6 +388,9 @@ class BrokenBondApp : public rex::ReXApp {
                                  std::numeric_limits<size_t>::max());
     }
     RestoreXenosAdapter();
+#ifdef BROKENBOND_NATIVE_RENDERER_BOOTSTRAP
+    roamnet::Start();  // No-op unless --roam_network (network/roam_net.h).
+#endif
     // Before the title enumerates its marketplace content.
     broken_bond::dlc::InstallAtStart(
         runtime() && runtime()->kernel_state() ? runtime()->kernel_state()->content_manager() : nullptr,
@@ -421,6 +427,7 @@ class BrokenBondApp : public rex::ReXApp {
 
   void OnShutdown() override {
 #ifdef BROKENBOND_NATIVE_RENDERER_BOOTSTRAP
+    roamnet::Stop();
     broken_bond::reporting::Close();
     game_running_ = false;
     broken_bond::menu::input_blocked = false;
@@ -591,7 +598,7 @@ class BrokenBondApp : public rex::ReXApp {
         if (closing_.load()) return;
         const bool visible = ui_.Shown();
         if (!visible) ui_.PollInput();
-        if (visible || ui_.Shown()) DrawNativeUi();
+        if (visible || ui_.Shown() || ui_.BadgeShown()) DrawNativeUi();
       });
     });
     if (!ui_.Initialize(*native_drawer_, nullptr)) {
@@ -626,7 +633,31 @@ class BrokenBondApp : public rex::ReXApp {
   // On the UI thread with each menu frame: the game chosen on the setup
   // screen, the live settings' results, the shortcut hint and the shader
   // indicator.
+  // The ONLINE pill (roam_badge.h) appears with the online HUD world; the
+  // dialog is created once and keeps itself hidden in other worlds.
+  void ServiceRoamBadge() {
+    const bool active = gpu::roam_hud::Active();
+    std::string name;
+    if (active) {
+      name = rex::cvar::GetFlagByName("net_name");
+      if (name == "Player") name.clear();
+    }
+    ui_.SetOnline(active, name);
+  }
+
   void ServiceMenu() {
+    ServiceRoamBadge();
+    // Temporary: the online HUD heartbeat.
+    {
+      static auto next = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      const auto now = std::chrono::steady_clock::now();
+      if (now >= next) {
+        next = now + std::chrono::seconds(5);
+        REXLOG_INFO("[roam-hud] service world {:08x} active {} drawer {} badge {}",
+                    gpu::WorldKey(), gpu::roam_hud::Active(), imgui_drawer() != nullptr,
+                    ui_.BadgeShown());
+      }
+    }
     PollGameChoice();
     menu_settings_.PollLive();
     if (shortcut_hint_pending_ && ui_.OverlayShown()) shortcut_hint_pending_ = false;

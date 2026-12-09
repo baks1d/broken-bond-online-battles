@@ -33,6 +33,7 @@
 #include "gpu/d3d/state.h"
 #include "gpu/d3d/frame.h"
 #include "gpu/d3d/screen_layer.h"
+#include "gpu/d3d/roam_hud.h"
 #include "gpu/settings.h"
 #include "gpu/diagnostics/measure.h"
 #include "gpu/shaders/shaders.h"
@@ -1596,16 +1597,32 @@ DrawTranslation TranslateDraw(DrawCapture& c, GuardSink& sink) {
   // centered 16:9 area (DrawRequest::screen_area). A Flash draw that spans the
   // whole width (at 16:10, the whole height) keeps covering the surface: the
   // fades, the pause dim, the full-width frames of the map. A position
-  // FlashBounds cannot read keeps the draw in the area.
+  // FlashBounds cannot read keeps the draw in the area. The same bounds serve
+  // the online HUD filter (roam_hud.h), so they are read once.
+  const bool full_viewport = request.viewport[0] == 0 && request.viewport[1] == 0 &&
+                             request.viewport[2] == 1280 && request.viewport[3] == 720;
+  const bool flash_screen = c.screen_layer == screen_layer::Kind::kFlash;
+  std::optional<std::array<float, 4>> flash_bounds;
+  if (flash_screen &&
+      ((CurrentSettings().aspect_ratio > 0 && full_viewport) || roam_hud::Active()))
+    flash_bounds = FlashBounds(c, request, t, base, indexed, stream_address, stream_endian);
   if (c.screen_layer != screen_layer::Kind::kNone && CurrentSettings().aspect_ratio > 0 &&
-      request.viewport[0] == 0 && request.viewport[1] == 0 && request.viewport[2] == 1280 &&
-      request.viewport[3] == 720) {
+      full_viewport) {
     request.screen_area = true;
-    if (c.screen_layer == screen_layer::Kind::kFlash) {
-      const auto bounds = FlashBounds(c, request, t, base, indexed, stream_address, stream_endian);
+    if (flash_screen) {
       const unsigned axis = CurrentSettings().aspect_ratio > 16.0f / 9.0f ? 0 : 2;  // x when wider, y when narrower
-      if (bounds && (*bounds)[axis] <= -0.99f && (*bounds)[axis + 1] >= 0.99f) request.screen_area = false;
+      if (flash_bounds && (*flash_bounds)[axis] <= -0.99f && (*flash_bounds)[axis + 1] >= 0.99f)
+        request.screen_area = false;
     }
+  }
+  // The online free-roam HUD (roam_hud.h): a Flash draw that starts in the
+  // top band of the screen is one of the single-player HUD elements the
+  // mode drops. The draw still passes the state checks; it just writes
+  // nothing, so the title's UI logic and its menu state stay untouched.
+  if (flash_screen && flash_bounds && roam_hud::HiddenFlash(*flash_bounds)) {
+    request.color_mask = 0;
+    request.depth_write = false;
+    request.stencil_write_mask = 0;
   }
   // Transparency antialiasing in multisampled targets (TransparencySpec), for
   // an alpha_edge test only; the threshold at +272 serves the alpha to

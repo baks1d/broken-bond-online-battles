@@ -71,7 +71,10 @@
 // as the last tick (the gate alone); REX_NATIVE_INTERPOLATION_BONES=0 leaves
 // the poses at the last tick. Every 300 view blocks of the gate the counts
 // below are recorded as native-d3d-interpolation. Main thread.
+#include <array>
 #include <cstdint>
+#include <functional>
+#include <vector>
 
 namespace gpu::interpolation {
 bool Enabled();
@@ -101,4 +104,33 @@ uint32_t MountsOtherThread();
 // is captured only while it still carries the mount's flags, and the reads
 // are guarded.
 void NoteFree(uint32_t pointer);
+
+// ---- Network free-roam hook (src/network/roam_net.cpp) ----
+// Once per gated view block, after the interpolation writes above and
+// before the view block's own work, the registered callback receives the
+// tick transforms of the mounted objects (their current matrices; the
+// position is at +48..+56) and may return overrides: the object's matrix
+// translation is replaced for this view block only (its bone globals are
+// shifted by the same delta), and every place comes back in Restore
+// before the interpolation writes are put back, so the logic of the next
+// tick never sees an override. Main thread, like the rest of this file.
+struct ObjectSample {
+  uint32_t object = 0, matrix = 0, root = 0;
+  std::array<float, 16> values{};
+  bool skinned = false;  // The object's root has a skeleton (RootBones).
+};
+struct RemoteOverride {
+  uint32_t object = 0;
+  std::array<float, 3> position{};
+};
+using ViewStartCallback = std::function<void(uint8_t* base, const std::vector<ObjectSample>& samples,
+                                             std::vector<RemoteOverride>& overrides)>;
+void SetViewStartCallback(ViewStartCallback callback);
+// The camera entry of the last display (its 16 floats), when one was seen.
+struct CameraSample {
+  bool valid = false;
+  uint32_t entry = 0;
+  std::array<float, 16> values{};
+};
+CameraSample LastCamera();
 }  // namespace gpu::interpolation

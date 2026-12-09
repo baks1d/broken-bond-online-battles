@@ -1,0 +1,2 @@
+<rml><head><title>Online</title><link type="text/rcss" href="badge.rcss"/></head>
+<body><div id="badge"><span id="dot"/><span id="label">ONLINE</span><span id="name"/></div></body></rml>

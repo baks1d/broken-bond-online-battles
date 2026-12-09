@@ -7,7 +7,7 @@ import struct
 import tempfile
 import zlib
 
-PROFILE = re.compile(r"roam-live-[0-9]{8}-[0-9]{9}\Z")
+PROFILE = re.compile(r"roam-live-[0-9]{8}-[0-9]{9}(-[0-9]+)?\Z")
 FRAME = re.compile(r"transition-([0-9]{5,})-([0-9]+)x([0-9]+)\.rgba\Z")
 
 

@@ -88,12 +88,15 @@ if(BROKENBOND_NATIVE_RENDERER)
          src/gpu/host/kernel_modules.cpp src/gpu/host/journal.cpp src/gpu/host/stop.cpp src/gpu/host/engines.cpp
          src/gpu/host/graphics.cpp src/gpu/host/frame_completion.cpp src/gpu/host/guest_hooks.cpp src/gpu/host/exports.cpp
          src/gpu/host/title_loading.cpp src/gpu/host/aspect.cpp
+         # The network free-roam session: presence between guests in the
+         # same open world (network/roam_net.h); off unless --roam_network.
+         src/network/roam_net.cpp
          # The backend: the D3D12 engine, its pipeline set, its dispatcher and the title-thread witness.
          src/gpu/backend/engine.cpp src/gpu/backend/failure_channel.cpp
          src/gpu/backend/pipeline_keys.cpp src/gpu/backend/pipeline_set.cpp src/gpu/backend/dispatcher.cpp
          # The D3D boundary of the native renderer, one unit per responsibility.
          src/gpu/d3d/hooks.cpp src/gpu/d3d/device.cpp src/gpu/d3d/resources.cpp
-         src/gpu/d3d/pass.cpp src/gpu/d3d/draw.cpp src/gpu/d3d/state.cpp src/gpu/d3d/screen_layer.cpp
+         src/gpu/d3d/pass.cpp src/gpu/d3d/draw.cpp src/gpu/d3d/state.cpp src/gpu/d3d/screen_layer.cpp src/gpu/d3d/roam_hud.cpp
          src/gpu/d3d/present.cpp src/gpu/d3d/frame.cpp src/gpu/d3d/close.cpp src/gpu/d3d/query.cpp
          src/gpu/shaders/shaders.cpp src/gpu/shaders/package.cpp src/gpu/shaders/pipelines.cpp
          src/gpu/shaders/player_pipelines.cpp
@@ -151,7 +154,7 @@ else()
     rexglue_setup_target(broken_bond GPU_PLUGINS xenos)
 endif()
 if(WIN32)
-    target_link_libraries(broken_bond PRIVATE d3d12 dxgi)
+    target_link_libraries(broken_bond PRIVATE d3d12 dxgi ws2_32)
 endif()
 target_include_directories(broken_bond PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(broken_bond PRIVATE broken_bond::json)
@@ -453,6 +456,15 @@ if(BROKENBOND_NATIVE_RENDERER)
         target_compile_definitions(broken_bond_controls_replay_test PRIVATE BROKENBOND_NATIVE_RENDERER_BOOTSTRAP=1)
         add_test(NAME controls_config COMMAND broken_bond_controls_config_test
             "${CMAKE_CURRENT_BINARY_DIR}/test-data/controls-config")
+        # The network free-roam protocol and roster (src/network/roam_net.cpp)
+        # against the relay formats (tools/network/roam_server.py).
+        add_executable(broken_bond_roam_net_test tests/roam_net_test.cpp src/network/roam_net.cpp)
+        target_include_directories(broken_bond_roam_net_test PRIVATE src)
+        target_link_libraries(broken_bond_roam_net_test PRIVATE rex::runtime)
+        if(WIN32)
+            target_link_libraries(broken_bond_roam_net_test PRIVATE ws2_32)
+        endif()
+        add_test(NAME roam_net COMMAND broken_bond_roam_net_test)
         # The standard input frames (src/input_standard.cpp): wire form,
         # sanitizing, tick-ordered sources and the virtual pad driver.
         add_executable(broken_bond_input_standard_test tests/input_standard_test.cpp src/input_standard.cpp)

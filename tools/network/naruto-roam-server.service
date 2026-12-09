@@ -1,0 +1,16 @@
+[Unit]
+Description=Naruto Broken Bond network free-roam relay (UDP presence)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Adjust User and the script path to where the repository lives on the VPS.
+User=naruto
+WorkingDirectory=/opt/broken-bond-recomp
+ExecStart=/usr/bin/python3 tools/network/roam_server.py --bind 0.0.0.0 --port 7777 --name NarutoRoam --state-file /var/lib/naruto-roam/state.json -v
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

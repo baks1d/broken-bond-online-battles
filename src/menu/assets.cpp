@@ -54,6 +54,12 @@ constexpr uint8_t kStatus[] = {
 constexpr uint8_t kStatusStyle[] = {
 #embed "../../ui/status.rcss"
 };
+constexpr uint8_t kBadge[] = {
+#embed "../../ui/badge.rml"
+};
+constexpr uint8_t kBadgeStyle[] = {
+#embed "../../ui/badge.rcss"
+};
 constexpr uint8_t kSetup[] = {
 #embed "../../ui/setup.rml"
 };
@@ -87,6 +93,8 @@ constexpr std::array kAssets{
     Entry{"overlay.rcss", kOverlayStyle},
     Entry{"status.rml", kStatus},
     Entry{"status.rcss", kStatusStyle},
+    Entry{"badge.rml", kBadge},
+    Entry{"badge.rcss", kBadgeStyle},
     Entry{"setup.rml", kSetup},
     Entry{"setup.rcss", kSetupStyle},
     Entry{"controls.rml", kControls},

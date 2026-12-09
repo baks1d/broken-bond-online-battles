@@ -165,6 +165,11 @@ class AddressSet {
 std::atomic<int> enabled{-1}, bones_enabled{-1};
 int turned_enabled = -1;
 AddressMap<Track> tracks;  // By object.
+// The network free-roam hook (transforms.h): the callback of the view
+// start and the places its overrides wrote in this view block.
+ViewStartCallback view_start_callback;
+std::vector<Written> remote_written;
+CameraSample last_camera;
 AddressMap<BoneTrack> bone_tracks;  // By matrix.
 AddressSet object_written;  // The object matrices written in this view block.
 uint32_t main_thread = 0;  // The guest thread of the view block.
@@ -393,6 +398,79 @@ bool RootBones(uint8_t* base, uint32_t root, std::vector<uint32_t>& out) {
     if (x && (x & 3) == 0) out.push_back(x);
   }
   return true;
+}
+
+// The network free-roam hook (transforms.h): samples of the mounted
+// objects at the tick, and overrides applied for this view block only.
+// An override replaces the object's matrix translation and shifts the
+// global matrices [bone + 20] of its root's bones by the same delta
+// (global = relative x object, so the object's translation passes to
+// the globals unchanged); Restore puts every place back before the
+// interpolation writes, so the next tick's logic reads its own values.
+void NotifyViewStart(uint8_t* base) {
+  if (!view_start_callback) return;
+  static std::vector<ObjectSample> samples;
+  static std::vector<RemoteOverride> overrides;
+  static std::vector<uint32_t> bones;
+  samples.clear();
+  for (const auto& [object, t] : tracks) {
+    if (!t.matrix) continue;
+    ObjectSample sample;
+    sample.object = object;
+    sample.matrix = t.matrix;
+    sample.values = t.current;
+    sample.root = Root(base, object);
+    bones.clear();
+    sample.skinned = RootBones(base, sample.root, bones) && !bones.empty();
+    samples.push_back(sample);
+  }
+  overrides.clear();
+  view_start_callback(base, samples, overrides);
+  for (const RemoteOverride& override : overrides) {
+    const auto it = tracks.find(override.object);
+    if (it == tracks.end() || !it->second.matrix) continue;
+    Matrix pre;
+    if (!ReadFloats(base, it->second.matrix, pre.data(), 16)) continue;
+    const std::array<float, 3> delta{override.position[0] - pre[12], override.position[1] - pre[13],
+                                     override.position[2] - pre[14]};
+    Matrix value = pre;
+    value[12] = override.position[0];
+    value[13] = override.position[1];
+    value[14] = override.position[2];
+    if (value == pre) continue;
+    Written w;
+    w.address = it->second.matrix;
+    w.count = 16;
+    w.value = value;
+    w.live = pre;
+    w.object = override.object;
+    WriteMatrix(base, w.address, value);
+    remote_written.push_back(w);
+    bones.clear();
+    if (!RootBones(base, Root(base, override.object), bones)) continue;
+    for (const uint32_t x : bones) {
+      uint32_t m = 0;
+      if (!Read32(base, x + 20, m) || !m || m == w.address) continue;
+      if (std::any_of(remote_written.begin(), remote_written.end(),
+                      [&](const Written& done) { return done.address == m; }))
+        continue;
+      Matrix gpre;
+      if (!ReadFloats(base, m, gpre.data(), 16)) continue;
+      Matrix gvalue = gpre;
+      gvalue[12] += delta[0];
+      gvalue[13] += delta[1];
+      gvalue[14] += delta[2];
+      if (gvalue == gpre) continue;
+      Written gw;
+      gw.address = m;
+      gw.count = 16;
+      gw.value = gvalue;
+      gw.live = gpre;
+      gw.object = override.object;
+      WriteMatrix(base, m, gvalue);
+      remote_written.push_back(gw);
+    }
+  }
 }
 
 // The matrices the display turns in place (transforms.h):
@@ -738,7 +816,7 @@ void ViewStart(uint8_t* base) {
   // them in the tick with the relative matrices the poses read (global =
   // relative x object, the engine's own 82B97F3C). Tracked by matrix like the
   // bones, with the same cuts; one no root listed for two ticks leaves.
-  if (!GlobalsEnabled()) return;
+  if (GlobalsEnabled()) {
   static AddressSet roots_done;  // Main thread: kept across the blocks.
   roots_done.Clear();
   static std::vector<uint32_t> bones;  // Main thread: a scratch kept across the blocks.
@@ -781,6 +859,8 @@ void ViewStart(uint8_t* base) {
       ++counts.globals;
     }
   }
+  }  // GlobalsEnabled()
+  NotifyViewStart(base);
 }
 
 // The display's camera (82BD9108, r3 the view's entry), before it builds the
@@ -797,6 +877,7 @@ void CameraEntry(uint8_t* base, uint32_t entry) {
       cameras.erase(entry);
       return;
     }
+    last_camera = {true, entry, live};
     TickCamera(camera, entry, live, f.ticks);
     applied.camera_cut = applied.camera_cut || camera.cut;
   }
@@ -810,6 +891,10 @@ void CameraEntry(uint8_t* base, uint32_t entry) {
 // the matrix, and on the console it read its own values turned by the display.
 void Restore(uint8_t* base) {
   NewReadEpoch();
+  // The network overrides first (NotifyViewStart): their live values are
+  // the interpolation writes below, which PutBack then restores as usual.
+  for (const auto& w : remote_written) PutBack(base, w);
+  remote_written.clear();
   const bool counting = collecting;
   for (const auto& w : written) {
     if (PutBack(base, w)) continue;
@@ -849,6 +934,7 @@ bool Enabled() {
 const Applied& LastApplied() { return applied; }
 void ResetHistory(uint8_t* base) {
   Restore(base);
+  remote_written.clear();
   tracks.clear(); bone_tracks.clear(); global_tracks.clear(); cameras.clear();
   mounted.clear(); candidates.clear(); object_written.Clear(); camera_entries_done.Clear();
   applied = {};
@@ -859,6 +945,10 @@ void ResetHistory(uint8_t* base) {
 }
 
 uint32_t MountsOtherThread() { return mounts_other_thread.load(); }
+
+void SetViewStartCallback(ViewStartCallback callback) { view_start_callback = std::move(callback); }
+
+CameraSample LastCamera() { return last_camera; }
 
 void NoteFree(uint32_t pointer) {
   if (!watching.load(std::memory_order_relaxed)) return;

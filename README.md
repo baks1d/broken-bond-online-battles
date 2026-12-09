@@ -119,6 +119,7 @@ The [build guide](docs/build-and-run.md) explains each step, the native renderer
 | [Crash reports](docs/sentry.md) | The consent question, what is sent to Sentry, the build, and the symbols |
 | [Recompilation notes](docs/recompilation-notes.md) | Executable identity, function boundaries, and validation evidence |
 | [Automatic function discovery](docs/automatic-function-discovery.md) | The discovery patch, its rules, and its tests |
+| [Online server & battles](docs/online-server.md) | Host/join the free-roam relay: NPCs, economy, trade, and Xbox Live-style battle lobbies (`scripts/host-online-battle.ps1` / `scripts/play-online-battle.ps1`) |
 
 ## Roadmap
 
